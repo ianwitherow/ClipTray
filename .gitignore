@@ -1,0 +1,44 @@
+# ---- build output ----------------------------------------------------------
+bin/
+obj/
+[Dd]ebug/
+[Rr]elease/
+x64/
+x86/
+*.dll
+*.exe
+*.pdb
+
+# The self-contained publish folder the installer packages, and the installer itself.
+# Both are build artefacts: run installer\build-installer.cmd to recreate them.
+dist/
+publish/
+
+# ---- IDE / editor ----------------------------------------------------------
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+*.csproj.user
+*.DotSettings.user
+
+# ---- tooling ---------------------------------------------------------------
+*.received.*
+TestResults/
+.dotnet/
+msbuild.log
+msbuild.err
+*.binlog
+
+# ---- OS --------------------------------------------------------------------
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+*.lnk
+
+# ---- local scratch ---------------------------------------------------------
+*.local.json

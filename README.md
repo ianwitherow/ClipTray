@@ -1,0 +1,187 @@
+# ClipTray
+
+A tray-resident clipboard manager for Windows 11 / 10, written in C# (WPF, .NET 9).
+
+Double-click the tray icon - or hit the global shortcut - and a small frameless window
+appears at your pointer with everything you have copied. Pick a clip, and it goes straight
+back into the app you were working in.
+
+## What it does
+
+- **Text tab** - every text clip, newest first, with the app it came from, when it happened,
+  and a type chip (LINK / COLOR / PATH / EMAIL / CODE / NUM). Hex colours show a real swatch.
+- **Images tab** - thumbnails with timestamp, dimensions and file size.
+- **Double-click a text clip** - copies it, hides the window, and pastes it into the window that
+  had focus when you summoned ClipTray.
+- **Double-click an image** - copies it and dismisses; no auto-paste.
+- **Right-click** - copy (no paste), pin, delete; images also get *Copy as file* (paste a real
+  `.png` into Explorer, Teams, an email), *Open in Greenshot* for markup (shown when Greenshot is
+  installed), *Save as…* and *Open*.
+- **Del / Backspace** - deletes the selection. Multi-select works (Ctrl+click, Shift+click,
+  Ctrl+A), and **Ctrl+Z** brings deletions back.
+- **Search** - just start typing; it filters as you go.
+- **Pinned clips** stay at the top and survive both trimming and *Clear*.
+- **Two densities** - the roomy view (two lines, source app, type chip) or a compact one line per
+  clip with a date column. Toggle from the title bar, `Ctrl+D`, or Settings.
+
+## Working with apps that run as administrator
+
+Windows blocks lower-integrity processes from sending input to elevated windows (UIPI). So the
+app's manifest requests `highestAvailable`: on an admin account it runs elevated, and the global
+hotkey and the synthetic Ctrl+V then reach elevated windows like an admin terminal or Registry
+Editor. On a standard account it runs normally and everything except elevated targets works.
+
+That is also why **Start with Windows** registers a *Scheduled Task* (logon trigger, "run with
+highest privileges") instead of a Run-key entry: a task can start elevated at sign-in without a
+UAC prompt. If task registration is unavailable, it falls back to the Run key and tells you.
+
+Links and files opened from the menus are launched via Explorer, so your browser never inherits
+administrator rights from ClipTray.
+
+## Shortcuts
+
+| Key | Action |
+| --- | --- |
+| `Ctrl+Shift+X` | Show / hide the window (configurable in Settings) |
+| `Enter` | Text: copy + paste into the previous app. Images: copy + dismiss |
+| `Ctrl+Enter` | Copy only, then dismiss |
+| `Ctrl+Shift+C` | Images: copy as a file |
+| `Ctrl+G` | Images: open in Greenshot |
+| `Ctrl+D` | Switch between the detailed and compact list |
+| `Del` / `Backspace` | Delete the selection |
+| `Ctrl+Z` | Undo the last delete or clear |
+| `Ctrl+P` | Pin / unpin |
+| `Alt+1` … `Alt+9` | Use the nth clip immediately |
+| `Ctrl+Tab`, `Ctrl+1`, `Ctrl+2` | Switch tabs |
+| `Ctrl+F` | Jump to search (or just start typing) |
+| `Ctrl+,` | Settings |
+| `Esc` | Clear the search, else hide the window |
+
+The window is dragged by its title strip, resized from any edge, and the pin button in the
+corner suspends auto-hide when you want it to stay put. It always opens on the Text tab with
+the newest clip selected, so the shortcut followed by Enter reliably pastes your last copy.
+
+## Settings
+
+Global hotkey · start with Windows · compact list · hide when it loses focus · open near the
+pointer (or remember its last position) · capture images · trim whitespace · paste with
+Shift+Insert (for terminals) · accent colour · how many text clips (25 - 5,000) and images
+(10 - 300) to keep · paste delay · a list of apps whose copies are never recorded · clear
+history · open the data folder.
+
+`settings.json` also holds `GreenshotPath`, for pointing at a portable Greenshot the
+auto-detection cannot find.
+
+The tray menu adds **Pause capture** for when you would rather nothing was recorded.
+
+## Privacy
+
+- Clipboard entries marked by the source app as "do not record" (the formats password managers
+  set, e.g. `ExcludeClipboardContentFromMonitorProcessing`) are ignored.
+- `keepass`, `keepassxc`, `1password`, `bitwarden`, `dashlane`, `lastpass` and `protonpass` are
+  excluded by default; edit the list in Settings.
+- Nothing leaves the machine. History lives in
+  `%LocalAppData%\ClipTray` (`settings.json`, `history.json`, `images\`, `thumbs\`).
+- Set `CLIPTRAY_DATA` to a folder to run portable, or to keep a test run away from real history.
+
+## Storage and speed
+
+One JSON file plus one PNG per image:
+
+```
+%LocalAppData%\ClipTray\history.json     all text clips and image metadata
+%LocalAppData%\ClipTray\images\*.png     full-size images
+%LocalAppData%\ClipTray\thumbs\*.png     320 px thumbnails for the grid
+```
+
+Text clips live in memory, so searching never touches the disk. Measured on a 5,000-clip
+history (about 1.4 MB of text, the realistic worst case at the maximum setting):
+
+| | |
+| --- | --- |
+| Filter + re-sort, per keystroke | **0.4 - 1.0 ms** |
+| `history.json` | 3.0 MB |
+| Save (debounced 2 s, on a worker thread) | 52 ms |
+| Load at startup | 47 ms |
+
+So `he` against 5,000 clips is about a millisecond of work, and the list only ever renders the
+dozen or so rows you can see. Keystrokes are coalesced over 60 ms, saves never run on the UI
+thread, and the row text each clip displays is computed once and cached.
+
+## Sharing it with other people
+
+`installer\build-installer.cmd` produces a single self-contained installer in `dist\`
+(about 47 MB - it carries its own copy of .NET, so nobody needs to install a runtime):
+
+```
+installer\build-installer.cmd
+```
+
+It needs Inno Setup 6 for the final step: `winget install JRSoftware.InnoSetup`.
+
+What your teammates get: one `ClipTray-Setup-1.0.0.exe`, a normal wizard, a choice of install
+folder (default `C:\Program Files\ClipTray`), and two tick boxes on the last page - *Start
+ClipTray when I sign in to Windows* and *Run ClipTray now*, both ticked by default. Uninstalling
+removes the startup task and closes the running copy; it leaves clipboard history alone.
+
+Setup runs elevated because ClipTray does. One caveat: it registers the startup task for whoever
+is signed in to the UAC prompt, so if an administrator installs it *for* someone else, that
+person should flip **Start with Windows** in Settings once. Bump `AppVersion` in
+`installer\ClipTray.iss` alongside `<Version>` in the csproj when you cut a new build.
+
+## Build
+
+```
+dotnet build -c Release
+dotnet run
+```
+
+Output: `bin\Release\net9.0-windows\ClipTray.exe`. Requires the .NET 9 desktop runtime.
+
+Because of the manifest, launching the exe directly shows a UAC prompt on an admin account.
+For a quick debug run without elevation, build with the alternate manifest:
+
+```
+dotnet build -p:ApplicationManifest=app.asinvoker.manifest -o bin\Debug\NoElevation
+```
+
+## Command line
+
+| | |
+| --- | --- |
+| `--show` | start and open the window straight away |
+| `--enable-autostart` / `--disable-autostart` | register or remove the startup task, then exit |
+| `--quit` | tell a running copy to exit (used by the uninstaller) |
+
+## Layout
+
+```
+App.xaml(.cs)            tray icon, single-instance, clipboard capture, hotkey wiring
+Models/ClipItem.cs       one clip: text or image, plus everything the row displays
+Services/
+  Native.cs              Win32: hotkeys, clipboard listener, SendInput, DWM, monitors
+  TrayMenu.cs            the tray menu's dark rendering (WinForms will not do it for us)
+  ExternalApps.cs        finds Greenshot
+  ShellLauncher.cs       starts other apps without passing on our admin rights
+  MessageWindow.cs       message-only window owning the listener and the hotkey
+  ClipboardIO.cs         reads/writes text, images and file drops (with retries)
+  HistoryStore.cs        the two histories, JSON persistence, image files, undo
+  PasteService.cs        focus handoff to the previous window, then the paste chord
+  Autostart.cs           scheduled task (elevated) or Run key
+  AppSettings.cs         settings model + load/save
+  AppIcons.cs            per-app icons and friendly names
+  Theme.cs               accent colour swapping
+Views/ClipWindow         the window: tabs, lists, menus, keyboard model
+Views/SettingsPanel      the settings screen
+Themes/Dark.xaml         the whole look: colours, controls, list rows
+installer/ClipTray.iss   Inno Setup script
+installer/build-installer.cmd
+```
+
+## Notes and limits
+
+- Acrylic backdrop and rounded corners use DWM APIs from Windows 11 22H2; older builds fall
+  back to an opaque surface automatically.
+- Text is stored as plain text, so pasting never drags along someone else's fonts or colours.
+- Repeating a copy floats the existing entry back to the top instead of duplicating it.
+- Images are kept as PNG on disk; deleting a clip deletes its files once it drops out of undo.
