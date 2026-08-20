@@ -14,7 +14,9 @@ public class AppSettings
     public Key HotkeyKey { get; set; } = Key.X;
 
     public bool StartWithWindows { get; set; }
-    public bool HideOnFocusLoss { get; set; } = true;
+    public bool HideOnFocusLoss { get; set; }
+    /// <summary>Paste still goes to the previous app, but the window stays open afterwards.</summary>
+    public bool KeepOpenAfterPaste { get; set; }
     public bool ShowAtCursor { get; set; } = true;
     public bool CaptureImages { get; set; } = true;
     public bool TrimWhitespace { get; set; }

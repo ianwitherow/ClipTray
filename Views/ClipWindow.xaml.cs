@@ -26,6 +26,9 @@ public partial class ClipWindow : Window
     private bool _dialogOpen;
     private bool _sticky;            // "keep open" pin: suspends hide-on-blur
     private bool _settingsOpen;
+    private bool _pasting;           // focus is deliberately handed away: don't auto-hide
+    private bool _noteOpen;
+    private ClipItem? _noteTarget;
     private readonly DispatcherTimer _clockTimer;
     private readonly DispatcherTimer _searchDebounce;
 
@@ -120,6 +123,7 @@ public partial class ClipWindow : Window
         if (o is not ClipItem item) return false;
         if (Query.Length == 0) return true;
         return (item.Text?.Contains(Query, StringComparison.OrdinalIgnoreCase) ?? false)
+            || (item.Note?.Contains(Query, StringComparison.OrdinalIgnoreCase) ?? false)
             || (item.SourceApp?.Contains(Query, StringComparison.OrdinalIgnoreCase) ?? false);
     }
 
@@ -127,7 +131,8 @@ public partial class ClipWindow : Window
     {
         if (o is not ClipItem item) return false;
         if (Query.Length == 0) return true;
-        return (item.SourceApp?.Contains(Query, StringComparison.OrdinalIgnoreCase) ?? false)
+        return (item.Note?.Contains(Query, StringComparison.OrdinalIgnoreCase) ?? false)
+            || (item.SourceApp?.Contains(Query, StringComparison.OrdinalIgnoreCase) ?? false)
             || item.ImageTimestamp.Contains(Query, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -198,6 +203,7 @@ public partial class ClipWindow : Window
     public void HideWindow()
     {
         if (!IsVisible) return;
+        if (_noteOpen) CloseNoteEditor();
         SaveGeometry();
         BeginAnimation(OpacityProperty, null);
         Hide();
@@ -266,7 +272,7 @@ public partial class ClipWindow : Window
 
     private void OnDeactivated(object? sender, EventArgs e)
     {
-        if (_menuOpen || _dialogOpen || _sticky || !_settings.HideOnFocusLoss) return;
+        if (_menuOpen || _dialogOpen || _sticky || _pasting || !_settings.HideOnFocusLoss) return;
         HideWindow();
     }
 
@@ -382,7 +388,7 @@ public partial class ClipWindow : Window
         if (_settingsOpen) return;
         if (IsTextTab)
         {
-            HintText.Text = "Enter pastes · Ctrl+Enter copies · Del removes · Ctrl+P pins";
+            HintText.Text = "Enter pastes · Ctrl+Enter copies · Ctrl+N notes · Del removes · Ctrl+P pins";
             return;
         }
 
@@ -438,10 +444,19 @@ public partial class ClipWindow : Window
             App.Cur.NoteSelfCopy();
             ClipboardIO.SetText(text);
             MarkUsed(items);
-            HideWindow();
+
+            bool keepOpen = paste && _settings.KeepOpenAfterPaste;
+            if (!keepOpen) HideWindow();
 
             if (paste)
-                await PasteService.PasteInto(_target, _settings.PasteDelayMs, _settings.UseShiftInsert);
+            {
+                // Focus is handed to the target on purpose; the deactivation that causes
+                // must not count as "clicked elsewhere" and hide the window.
+                _pasting = true;
+                try { await PasteService.PasteInto(_target, _settings.PasteDelayMs, _settings.UseShiftInsert); }
+                finally { _pasting = false; }
+                if (keepOpen) SetStatus("Pasted");
+            }
         }
         else
         {
@@ -536,6 +551,58 @@ public partial class ClipWindow : Window
         SetStatus(pin ? "Pinned" : "Unpinned");
     }
 
+    // ------------------------------------------------------------------- notes
+
+    private void OpenNoteEditor()
+    {
+        FlushFilter();
+        var items = Selection();
+        if (items.Count == 0) return;
+
+        _noteTarget = items[0];
+        _noteOpen = true;
+        NoteTitle.Text = _noteTarget.Note is { Length: > 0 } ? "Edit note" : "Add note";
+        NoteBox.Text = _noteTarget.Note ?? "";
+        NoteOverlay.Visibility = Visibility.Visible;
+        NoteBox.Focus();
+        NoteBox.SelectAll();
+    }
+
+    private void SaveNote()
+    {
+        if (_noteTarget is { } item)
+        {
+            var before = item.Note;
+            item.Note = NoteBox.Text;
+            if (item.Note != before)
+            {
+                _history.QueueSave();
+                RefreshViews();
+                SetStatus(item.Note is null ? "Note removed" : "Note saved");
+            }
+        }
+        CloseNoteEditor();
+    }
+
+    private void CloseNoteEditor()
+    {
+        _noteOpen = false;
+        _noteTarget = null;
+        NoteOverlay.Visibility = Visibility.Collapsed;
+        SearchText.Focus();
+    }
+
+    private void NoteSave_Click(object sender, RoutedEventArgs e) => SaveNote();
+
+    private void NoteCancel_Click(object sender, RoutedEventArgs e) => CloseNoteEditor();
+
+    private void NoteOverlay_MouseDown(object sender, MouseButtonEventArgs e) => CloseNoteEditor();
+
+    private void NoteCard_MouseDown(object sender, MouseButtonEventArgs e) => e.Handled = true;
+
+    private void NoteBox_TextChanged(object sender, TextChangedEventArgs e) =>
+        NoteCounter.Text = $"{NoteBox.Text.Length}/{ClipItem.NoteMaxLength}";
+
     // ------------------------------------------------------------ context menu
 
     private void List_PreviewMouseRightButtonDown(object sender, MouseButtonEventArgs e)
@@ -582,6 +649,9 @@ public partial class ClipWindow : Window
             menu.Items.Add(Item("Open link", "", null, () => OpenExternal(items[0].Text)));
 
         menu.Items.Add(new Separator());
+        if (items.Count == 1)
+            menu.Items.Add(Item(items[0].Note is { Length: > 0 } ? "Edit note…" : "Add note…", "", "Ctrl+N",
+                OpenNoteEditor));
         menu.Items.Add(Item(items[0].Pinned ? "Unpin" : "Pin", "", "Ctrl+P", TogglePin));
         menu.Items.Add(Item(items.Count > 1 ? $"Delete{many}" : "Delete", "", "Del", DeleteSelected));
         return menu;
@@ -606,6 +676,9 @@ public partial class ClipWindow : Window
             menu.Items.Add(Item("Open", "", null, () => OpenExternal(items[0].ImageFile)));
         }
         menu.Items.Add(new Separator());
+        if (items.Count == 1)
+            menu.Items.Add(Item(items[0].Note is { Length: > 0 } ? "Edit note…" : "Add note…", "", "Ctrl+N",
+                OpenNoteEditor));
         menu.Items.Add(Item(items[0].Pinned ? "Unpin" : "Pin", "", "Ctrl+P", TogglePin));
         menu.Items.Add(Item(items.Count > 1 ? $"Delete{many}" : "Delete", "", "Del", DeleteSelected));
         return menu;
@@ -682,7 +755,7 @@ public partial class ClipWindow : Window
 
     private void OnPreviewTextInput(object sender, TextCompositionEventArgs e)
     {
-        if (_settingsOpen || SearchText.IsKeyboardFocusWithin) return;
+        if (_settingsOpen || _noteOpen || SearchText.IsKeyboardFocusWithin) return;
         if (string.IsNullOrEmpty(e.Text) || char.IsControl(e.Text[0])) return;
 
         // Typing anywhere in the window starts a search - no need to aim for the box.
@@ -700,6 +773,13 @@ public partial class ClipWindow : Window
         if (_settingsOpen)
         {
             if (key == Key.Escape) { CloseSettings(); e.Handled = true; }
+            return;
+        }
+
+        if (_noteOpen)
+        {
+            if (key == Key.Enter) { SaveNote(); e.Handled = true; }
+            else if (key == Key.Escape) { CloseNoteEditor(); e.Handled = true; }
             return;
         }
 
@@ -760,6 +840,11 @@ public partial class ClipWindow : Window
 
             case Key.P when mods == ModifierKeys.Control:
                 TogglePin();
+                e.Handled = true;
+                return;
+
+            case Key.N when mods == ModifierKeys.Control:
+                OpenNoteEditor();
                 e.Handled = true;
                 return;
 

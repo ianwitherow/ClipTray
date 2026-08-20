@@ -62,6 +62,7 @@ public partial class SettingsPanel : UserControl
 
         CompactSwitch.IsChecked = settings.CompactList;
         HideOnBlurSwitch.IsChecked = settings.HideOnFocusLoss;
+        KeepOpenSwitch.IsChecked = settings.KeepOpenAfterPaste;
         AtCursorSwitch.IsChecked = settings.ShowAtCursor;
         CaptureImagesSwitch.IsChecked = settings.CaptureImages;
         TrimSwitch.IsChecked = settings.TrimWhitespace;
@@ -183,6 +184,7 @@ public partial class SettingsPanel : UserControl
         bool compactChanged = _settings.CompactList != (CompactSwitch.IsChecked == true);
         _settings.CompactList = CompactSwitch.IsChecked == true;
         _settings.HideOnFocusLoss = HideOnBlurSwitch.IsChecked == true;
+        _settings.KeepOpenAfterPaste = KeepOpenSwitch.IsChecked == true;
         _settings.ShowAtCursor = AtCursorSwitch.IsChecked == true;
         _settings.CaptureImages = CaptureImagesSwitch.IsChecked == true;
         _settings.TrimWhitespace = TrimSwitch.IsChecked == true;

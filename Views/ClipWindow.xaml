@@ -23,6 +23,15 @@
         <!-- ===================== text row: detailed ======================== -->
         <DataTemplate x:Key="TextRowDetailed" DataType="{x:Type models:ClipItem}">
             <StackPanel Margin="8,7,10,8" ToolTip="{Binding Tooltip}">
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,4"
+                            Visibility="{Binding Note, Converter={StaticResource NullToCollapsed}}">
+                    <TextBlock Text="&#xE8EC;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                               FontSize="10" Margin="0,1,5,0" VerticalAlignment="Center"
+                               Foreground="{DynamicResource Accent}" />
+                    <TextBlock Text="{Binding Note}" FontSize="11.5" FontWeight="SemiBold"
+                               Foreground="{DynamicResource Accent}" VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis" />
+                </StackPanel>
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
@@ -65,6 +74,7 @@
             <Grid Margin="8,5,10,5" ToolTip="{Binding Tooltip}">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
@@ -80,16 +90,21 @@
                            Visibility="{Binding SourceIcon, Converter={StaticResource NullToCollapsed}}" />
                 </StackPanel>
 
-                <TextBlock Grid.Column="1" Text="{Binding OneLine}" FontSize="12.5"
+                <TextBlock Grid.Column="1" Text="{Binding Note}" FontSize="11.5" FontWeight="SemiBold"
+                           Foreground="{DynamicResource Accent}" VerticalAlignment="Center"
+                           TextTrimming="CharacterEllipsis" MaxWidth="140" Margin="0,0,8,0"
+                           Visibility="{Binding Note, Converter={StaticResource NullToCollapsed}}" />
+
+                <TextBlock Grid.Column="2" Text="{Binding OneLine}" FontSize="12.5"
                            Foreground="{StaticResource Text1}" TextWrapping="NoWrap"
                            TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
 
-                <TextBlock Grid.Column="2" Text="&#xE718;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                <TextBlock Grid.Column="3" Text="&#xE718;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
                            FontSize="9.5" Margin="7,0,0,0" VerticalAlignment="Center"
                            Foreground="{DynamicResource Accent}"
                            Visibility="{Binding Pinned, Converter={StaticResource BoolToVisible}}" />
 
-                <TextBlock Grid.Column="3" Text="{Binding ShortStamp}" FontSize="10.5"
+                <TextBlock Grid.Column="4" Text="{Binding ShortStamp}" FontSize="10.5"
                            Foreground="{StaticResource Text3}" VerticalAlignment="Center"
                            TextAlignment="Right" MinWidth="46" Margin="10,0,0,0" />
             </Grid>
@@ -114,6 +129,9 @@
                         </LinearGradientBrush>
                     </Border.Background>
                     <StackPanel>
+                        <TextBlock Text="{Binding Note}" FontSize="10.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource Accent}" TextTrimming="CharacterEllipsis"
+                                   Visibility="{Binding Note, Converter={StaticResource NullToCollapsed}}" />
                         <TextBlock Text="{Binding ImageTimestamp}" FontSize="10.5" Foreground="#FAFFFFFF" />
                         <TextBlock Text="{Binding Meta}" FontSize="9.5" Foreground="#A8FFFFFF" />
                     </StackPanel>
@@ -319,6 +337,44 @@
 
             <!-- ============================ settings ========================= -->
             <views:SettingsPanel x:Name="Settings" Grid.Row="0" Grid.RowSpan="4" Visibility="Collapsed" />
+
+            <!-- =========================== note editor ======================= -->
+            <Border x:Name="NoteOverlay" Grid.Row="0" Grid.RowSpan="4" CornerRadius="9"
+                    Background="#66000000" Visibility="Collapsed"
+                    MouseLeftButtonDown="NoteOverlay_MouseDown">
+                <Border MouseLeftButtonDown="NoteCard_MouseDown"
+                        Background="#F81D1D24" CornerRadius="9" Width="330"
+                        BorderBrush="{StaticResource HairlineStrong}" BorderThickness="1"
+                        Padding="16,13,16,14" VerticalAlignment="Center" HorizontalAlignment="Center">
+                    <StackPanel>
+                        <Grid>
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE8EC;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                           FontSize="12" Margin="0,1,7,0" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource Accent}" />
+                                <TextBlock x:Name="NoteTitle" Text="Add note" FontSize="13"
+                                           FontWeight="SemiBold" VerticalAlignment="Center" />
+                            </StackPanel>
+                            <TextBlock x:Name="NoteCounter" Style="{StaticResource Label2}"
+                                       HorizontalAlignment="Right" VerticalAlignment="Center" />
+                        </Grid>
+                        <TextBlock Text="A short label you can see and search on, like &quot;github token&quot;."
+                                   Style="{StaticResource Label2}" Margin="0,4,0,0" />
+                        <TextBox x:Name="NoteBox" Style="{StaticResource FieldBox}" MaxLength="100"
+                                 Margin="0,10,0,0" TextChanged="NoteBox_TextChanged" />
+                        <Grid Margin="0,12,0,0">
+                            <TextBlock Text="Enter saves · Esc cancels" Style="{StaticResource Label2}"
+                                       VerticalAlignment="Center" Opacity="0.8" />
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                <Button Content="Cancel" Style="{StaticResource SoftButton}" Margin="0,0,8,0"
+                                        Click="NoteCancel_Click" />
+                                <Button Content="Save" Style="{StaticResource AccentButton}"
+                                        Click="NoteSave_Click" />
+                            </StackPanel>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+            </Border>
         </Grid>
     </Border>
 </Window>
