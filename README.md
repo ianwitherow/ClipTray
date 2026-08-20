@@ -12,7 +12,8 @@ back into the app you were working in.
   and a type chip (LINK / COLOR / PATH / EMAIL / CODE / NUM). Hex colours show a real swatch.
 - **Images tab** - thumbnails with timestamp, dimensions and file size.
 - **Double-click a text clip** - copies it, hides the window, and pastes it into the window that
-  had focus when you summoned ClipTray.
+  had focus when you summoned ClipTray. A setting can keep the window open instead - the paste
+  still lands in the previous app, handy for pasting several clips in a row.
 - **Double-click an image** - copies it and dismisses; no auto-paste.
 - **Right-click** - copy (no paste), pin, delete; images also get *Copy as file* (paste a real
   `.png` into Explorer, Teams, an email), *Open in Greenshot* for markup (shown when Greenshot is
@@ -20,6 +21,9 @@ back into the app you were working in.
 - **Del / Backspace** - deletes the selection. Multi-select works (Ctrl+click, Shift+click,
   Ctrl+A), and **Ctrl+Z** brings deletions back.
 - **Search** - just start typing; it filters as you go.
+- **Notes** - `Ctrl+N` (or right-click) attaches a short label to any clip or image: "github
+  token", "staging connection string". Notes show on the row in the accent colour, are limited
+  to 100 characters, and the search box matches them too.
 - **Pinned clips** stay at the top and survive both trimming and *Clear*.
 - **Two densities** - the roomy view (two lines, source app, type chip) or a compact one line per
   clip with a date column. Toggle from the title bar, `Ctrl+D`, or Settings.
@@ -51,19 +55,23 @@ administrator rights from ClipTray.
 | `Del` / `Backspace` | Delete the selection |
 | `Ctrl+Z` | Undo the last delete or clear |
 | `Ctrl+P` | Pin / unpin |
+| `Ctrl+N` | Add or edit a note on the selected clip |
 | `Alt+1` … `Alt+9` | Use the nth clip immediately |
 | `Ctrl+Tab`, `Ctrl+1`, `Ctrl+2` | Switch tabs |
 | `Ctrl+F` | Jump to search (or just start typing) |
 | `Ctrl+,` | Settings |
 | `Esc` | Clear the search, else hide the window |
 
-The window is dragged by its title strip, resized from any edge, and the pin button in the
-corner suspends auto-hide when you want it to stay put. It always opens on the Text tab with
-the newest clip selected, so the shortcut followed by Enter reliably pastes your last copy.
+The window is dragged by its title strip and resized from any edge. By default it stays on top
+until you dismiss it (Esc, the close button, or picking a clip); turn on *Hide when it loses
+focus* in Settings if you would rather it got out of the way on its own - the pin button in the
+title bar then suspends that per-session. It always opens on the Text tab with the newest clip
+selected, so the shortcut followed by Enter reliably pastes your last copy.
 
 ## Settings
 
-Global hotkey · start with Windows · compact list · hide when it loses focus · open near the
+Global hotkey · start with Windows · compact list · hide when it loses focus (off by default) ·
+keep the window open after pasting · open near the
 pointer (or remember its last position) · capture images · trim whitespace · paste with
 Shift+Insert (for terminals) · accent colour · how many text clips (25 - 5,000) and images
 (10 - 300) to keep · paste delay · a list of apps whose copies are never recorded · clear

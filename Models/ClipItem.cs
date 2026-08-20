@@ -31,6 +31,25 @@ public class ClipItem : INotifyPropertyChanged
     /// <summary>Content hash, used to collapse repeated copies of the same image.</summary>
     public string? Hash { get; set; }
 
+    public const int NoteMaxLength = 100;
+
+    private string? _note;
+    /// <summary>Short user-written label ("github token"), shown on the row and searchable.</summary>
+    public string? Note
+    {
+        get => _note;
+        set
+        {
+            var v = value?.Trim();
+            if (string.IsNullOrEmpty(v)) v = null;
+            else if (v.Length > NoteMaxLength) v = v[..NoteMaxLength];
+            if (_note == v) return;
+            _note = v;
+            Raise(nameof(Note));
+            Raise(nameof(Tooltip));
+        }
+    }
+
     private bool _pinned;
     public bool Pinned
     {
@@ -212,11 +231,18 @@ public class ClipItem : INotifyPropertyChanged
     [JsonIgnore] public string ImageTimestamp => CreatedUtc.ToLocalTime().ToString("d MMM · h:mm tt");
 
     [JsonIgnore]
-    public string Tooltip => Kind == ClipKind.Image
-        ? $"{PixelWidth}×{PixelHeight} · {FormatBytes(ByteSize)}\n{FullTimestamp}"
-        : (Text is { Length: > 0 }
-            ? (Text.Length > 1200 ? Text[..1200] + "\n…" : Text) + $"\n\n{Meta} · {FullTimestamp}"
-            : FullTimestamp);
+    public string Tooltip
+    {
+        get
+        {
+            var note = Note is { Length: > 0 } ? $"Note: {Note}\n\n" : "";
+            return Kind == ClipKind.Image
+                ? note + $"{PixelWidth}×{PixelHeight} · {FormatBytes(ByteSize)}\n{FullTimestamp}"
+                : note + (Text is { Length: > 0 }
+                    ? (Text.Length > 1200 ? Text[..1200] + "\n…" : Text) + $"\n\n{Meta} · {FullTimestamp}"
+                    : FullTimestamp);
+        }
+    }
 
     private BitmapSource? _thumb;
     [JsonIgnore]

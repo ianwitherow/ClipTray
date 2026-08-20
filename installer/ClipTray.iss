@@ -2,7 +2,7 @@
 ; Requires Inno Setup 6 (winget install JRSoftware.InnoSetup)
 
 #define AppName "ClipTray"
-#define AppVersion "1.0.0"
+#define AppVersion "1.1.0"
 #define AppPublisher "Ian Witherow"
 #define AppExe "ClipTray.exe"
 

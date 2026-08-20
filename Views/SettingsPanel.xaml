@@ -100,6 +100,20 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <StackPanel Margin="0,0,14,0">
+                            <TextBlock Text="Keep the window open after pasting" Style="{StaticResource Label1}" />
+                            <TextBlock Text="Double-click and Enter still paste into the previous app, but the window stays put."
+                                       Style="{StaticResource Label2}" Margin="0,2,0,0" />
+                        </StackPanel>
+                        <CheckBox x:Name="KeepOpenSwitch" Grid.Column="1" Style="{StaticResource ToggleSwitch}"
+                                  Click="Switch_Changed" />
+                    </Grid>
+
+                    <Grid Margin="0,0,0,13">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Margin="0,0,14,0">
                             <TextBlock Text="Open near the mouse pointer" Style="{StaticResource Label1}" />
                             <TextBlock Text="Off: remembers wherever you last left the window."
                                        Style="{StaticResource Label2}" Margin="0,2,0,0" />
