@@ -42,3 +42,6 @@ $RECYCLE.BIN/
 
 # ---- local scratch ---------------------------------------------------------
 *.local.json
+
+# ---- secrets: local only, never committed ----------------------------------
+.github-token
