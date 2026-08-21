@@ -184,10 +184,8 @@ public partial class App : Application
 
         menu.Opening += (_, _) =>
         {
-            // Part of the label, not ShortcutKeyDisplayString: WinForms draws that in its own
-            // right-aligned rectangle, which would fight the centred text.
-            _openItem.Text = (_window.IsVisible ? "Hide clipboard" : "Open clipboard")
-                             + "    " + _settings.HotkeyDisplay;
+            _openItem.Text = _window.IsVisible ? "Hide clipboard" : "Open clipboard";
+            _openItem.ShortcutKeyDisplayString = _settings.HotkeyDisplay;
             _pauseItem.Checked = _paused;
             _startupItem.Checked = Autostart.IsEnabled();
         };

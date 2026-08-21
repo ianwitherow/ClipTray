@@ -15,6 +15,7 @@ public static class TrayMenu
     private static readonly Color Text = Color.FromArgb(0xF0, 0xF0, 0xF4);
     private static readonly Color SelectedText = Color.White;
     private static readonly Color DisabledText = Color.FromArgb(0x77, 0x77, 0x83);
+    private static readonly Color ShortcutText = Color.FromArgb(0xA0, 0xA0, 0xAE);
     private static readonly Color SeparatorColor = Color.FromArgb(0x3A, 0x3A, 0x46);
     private static readonly Color Accent = Color.FromArgb(0x9A, 0x8C, 0xFF);
 
@@ -80,15 +81,21 @@ public static class TrayMenu
 
         protected override void OnRenderItemText(WinForms.ToolStripItemTextRenderEventArgs e)
         {
+            // This is called twice per menu item: once for the label, once for the
+            // right-aligned shortcut text, which gets a dimmer colour.
+            bool isShortcut = e.Item is WinForms.ToolStripMenuItem m
+                && !string.IsNullOrEmpty(m.ShortcutKeyDisplayString)
+                && e.Text == m.ShortcutKeyDisplayString;
+
             e.TextColor = !e.Item.Enabled ? DisabledText
                 : e.Item.Selected ? SelectedText
+                : isShortcut ? ShortcutText
                 : Text;
 
-            // Centre the label across the whole row rather than letting the tick column
-            // shove it off to the right.
-            e.TextRectangle = new Rectangle(0, e.TextRectangle.Y, e.Item.Width, e.TextRectangle.Height);
-            e.TextFormat |= WinForms.TextFormatFlags.HorizontalCenter
-                          | WinForms.TextFormatFlags.VerticalCenter;
+            // Vertically centre in the full row height; horizontal placement is left to
+            // the defaults (label on the left, shortcut in its own right-aligned box).
+            e.TextRectangle = new Rectangle(e.TextRectangle.X, 0, e.TextRectangle.Width, e.Item.Height);
+            e.TextFormat |= WinForms.TextFormatFlags.VerticalCenter;
             base.OnRenderItemText(e);
         }
 
