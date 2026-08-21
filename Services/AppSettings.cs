@@ -22,7 +22,7 @@ public class AppSettings
     public bool TrimWhitespace { get; set; }
     public bool ShowInTaskbar { get; set; }
     /// <summary>One-line rows with a date column, instead of the roomy two-line rows.</summary>
-    public bool CompactList { get; set; }
+    public bool CompactList { get; set; } = true;
 
     public int MaxTextItems { get; set; } = 300;
     public int MaxImageItems { get; set; } = 60;
