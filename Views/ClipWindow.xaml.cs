@@ -286,29 +286,40 @@ public partial class ClipWindow : Window
 
     private void Density_Click(object sender, RoutedEventArgs e)
     {
-        _settings.CompactList = !_settings.CompactList;
+        if (IsTextTab) _settings.CompactTextList = !_settings.CompactTextList;
+        else _settings.CompactImageList = !_settings.CompactImageList;
         _settings.Save();
         ApplyDensity();
         Settings.ReloadState();
-        SetStatus(_settings.CompactList ? "Compact list" : "Detailed list");
+        bool compact = IsTextTab ? _settings.CompactTextList : _settings.CompactImageList;
+        SetStatus(compact ? "Compact list" : "Detailed list");
     }
 
-    /// <summary>Swaps the row templates between the roomy view and the one-line view.</summary>
+    /// <summary>Swaps the row templates between the roomy view and the one-line view.
+    /// Each tab keeps its own density.</summary>
     private void ApplyDensity()
     {
-        bool compact = _settings.CompactList;
         var keepText = TextList.SelectedItems.Cast<ClipItem>().ToList();
         var keepImages = ImageList.SelectedItems.Cast<ClipItem>().ToList();
 
-        TextList.ItemTemplate = (DataTemplate)FindResource(compact ? "TextRowCompact" : "TextRowDetailed");
-        ImageList.ItemTemplate = (DataTemplate)FindResource(compact ? "ImageTileCompact" : "ImageTileDetailed");
+        TextList.ItemTemplate = (DataTemplate)FindResource(
+            _settings.CompactTextList ? "TextRowCompact" : "TextRowDetailed");
+        ImageList.ItemTemplate = (DataTemplate)FindResource(
+            _settings.CompactImageList ? "ImageTileCompact" : "ImageTileDetailed");
 
-        DensityButton.Foreground = compact ? (Brush)FindResource("Accent") : (Brush)FindResource("Text2");
-        DensityButton.ToolTip = compact ? "Detailed list (Ctrl+D)" : "Compact list (Ctrl+D)";
+        UpdateDensityButton();
 
         // Re-applying a template drops the containers, and with them the selection.
         foreach (var i in keepText) TextList.SelectedItems.Add(i);
         foreach (var i in keepImages) ImageList.SelectedItems.Add(i);
+    }
+
+    /// <summary>The title-bar toggle shows and flips the active tab's density.</summary>
+    private void UpdateDensityButton()
+    {
+        bool compact = IsTextTab ? _settings.CompactTextList : _settings.CompactImageList;
+        DensityButton.Foreground = compact ? (Brush)FindResource("Accent") : (Brush)FindResource("Text2");
+        DensityButton.ToolTip = compact ? "Detailed list (Ctrl+D)" : "Compact list (Ctrl+D)";
     }
 
     private void Sticky_Click(object sender, RoutedEventArgs e)
@@ -380,6 +391,7 @@ public partial class ClipWindow : Window
     {
         if (!IsLoaded || e.OriginalSource != Tabs) return;
         if (ActiveList.SelectedIndex < 0) SelectFirst();
+        UpdateDensityButton();
         UpdateHint();
     }
 
@@ -441,12 +453,22 @@ public partial class ClipWindow : Window
         if (IsTextTab)
         {
             var text = string.Join(Environment.NewLine, items.Select(i => i.Text));
-            App.Cur.NoteSelfCopy();
-            ClipboardIO.SetText(text);
-            MarkUsed(items);
-
             bool keepOpen = paste && _settings.KeepOpenAfterPaste;
+
+            // Hide before touching the clipboard: writing can take seconds when another
+            // process is holding the clipboard open, and the window should not sit there
+            // frozen while we wait our turn.
             if (!keepOpen) HideWindow();
+
+            App.Cur.NoteSelfCopy();
+            if (!await ClipboardIO.SetTextAsync(text))
+            {
+                App.Cur.CancelSelfCopy();
+                if (!IsVisible) ShowWindow(_target);
+                SetStatus("The clipboard is locked by another app - nothing was pasted");
+                return;
+            }
+            MarkUsed(items);
 
             if (paste)
             {

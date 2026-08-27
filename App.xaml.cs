@@ -236,6 +236,10 @@ public partial class App : Application
     /// record our own writes as brand new clips.</summary>
     public void NoteSelfCopy() => _selfCopyPending = true;
 
+    /// <summary>Called when a write we announced never happened, so the flag does not
+    /// swallow the user's next real copy.</summary>
+    public void CancelSelfCopy() => _selfCopyPending = false;
+
     private void CaptureClipboard()
     {
         if (_paused) return;
@@ -250,7 +254,7 @@ public partial class App : Application
             return;
         }
 
-        var owner = Native.GetProcessPath(Native.GetForegroundWindow());
+        var owner = ResolveSourceApp();
         if (IsIgnored(owner)) return;
 
         var snapshot = ClipboardIO.Read(_settings.CaptureImages);
@@ -258,6 +262,30 @@ public partial class App : Application
 
         if (!string.IsNullOrEmpty(snapshot.Text)) _history.AddText(snapshot.Text, owner);
         else if (snapshot.Image != null) _history.AddImage(snapshot.Image, owner);
+    }
+
+    /// <summary>Best guess at the app a copy came from. The foreground window is usually
+    /// right, but clipboard-sync tools (VR runtimes, remote desktops) write the clipboard
+    /// from hidden windows of headless processes and can briefly hold focus with invisible
+    /// ones. When the foreground process and the clipboard owner disagree, credit whichever
+    /// of the two the user can actually see.</summary>
+    private static string? ResolveSourceApp()
+    {
+        var fgWindow = Native.GetForegroundWindow();
+        var ownerWindow = Native.GetClipboardOwner();
+        var fg = Native.GetProcessPath(fgWindow);
+        var owner = Native.GetProcessPath(ownerWindow);
+
+        if (owner is null || string.Equals(fg, owner, StringComparison.OrdinalIgnoreCase)) return fg;
+        if (fg is null) return owner;
+
+        Native.GetWindowThreadProcessId(fgWindow, out uint fgPid);
+        Native.GetWindowThreadProcessId(ownerWindow, out uint ownerPid);
+        bool ownerVisible = Native.ProcessHasVisibleWindow(ownerPid);
+        bool fgVisible = Native.ProcessHasVisibleWindow(fgPid);
+
+        // Both visible or both headless gives no signal; keep the foreground answer then.
+        return ownerVisible && !fgVisible ? owner : fg;
     }
 
     private bool IsIgnored(string? exePath)
@@ -368,6 +396,7 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        ClipboardIO.FlushOnExit();
         try
         {
             _foregroundPoll?.Stop();

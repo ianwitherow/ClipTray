@@ -95,16 +95,30 @@ public static class ClipboardIO
         return new Snapshot(text, image, false);
     }
 
-    public static void SetText(string text)
+    /// <summary>Writes text, yielding to the dispatcher between attempts so a contested
+    /// clipboard (sync tools, remote desktop, VR runtimes) cannot freeze the window.
+    /// Returns false if the clipboard never became available.</summary>
+    public static async Task<bool> SetTextAsync(string text)
     {
-        Retry<object?>(() =>
+        for (int i = 0; i < 8; i++)
         {
-            var obj = new DataObject();
-            obj.SetData(DataFormats.UnicodeText, text);
-            obj.SetData(DataFormats.Text, text);
-            System.Windows.Clipboard.SetDataObject(obj, true);
-            return null;
-        });
+            try
+            {
+                var obj = new DataObject();
+                obj.SetData(DataFormats.UnicodeText, text);
+                obj.SetData(DataFormats.Text, text);
+                // copy:false skips OleFlushClipboard. Flushing races against clipboard-sync
+                // tools that open the clipboard the moment it changes, and a failed flush
+                // reads as a failed write even though the data landed. We flush once at exit
+                // instead (see App.OnExit), which is the only time it matters.
+                System.Windows.Clipboard.SetDataObject(obj, false);
+                return true;
+            }
+            catch (COMException) { }
+            catch (ExternalException) { }
+            await Task.Delay(30 + i * 40);
+        }
+        return false;
     }
 
     public static void SetImage(BitmapSource image, string? pngPath)
@@ -118,7 +132,7 @@ public static class ClipboardIO
                 var bytes = File.ReadAllBytes(pngPath);
                 obj.SetData("PNG", new MemoryStream(bytes), false);
             }
-            System.Windows.Clipboard.SetDataObject(obj, true);
+            System.Windows.Clipboard.SetDataObject(obj, false);
             return null;
         });
     }
@@ -134,9 +148,16 @@ public static class ClipboardIO
             obj.SetFileDropList(list);
             // 5 == DROPEFFECT_COPY | DROPEFFECT_LINK-ish: tells the shell this is a copy, not a move.
             obj.SetData("Preferred DropEffect", new MemoryStream(BitConverter.GetBytes(5)), false);
-            System.Windows.Clipboard.SetDataObject(obj, true);
+            System.Windows.Clipboard.SetDataObject(obj, false);
             return null;
         });
+    }
+
+    /// <summary>Renders our clipboard data out of this process so it survives us exiting.
+    /// Called once at shutdown - the one moment flushing is worth its cost.</summary>
+    public static void FlushOnExit()
+    {
+        try { System.Windows.Clipboard.Flush(); } catch { }
     }
 
     public static void Clear() => Retry<object?>(() => { System.Windows.Clipboard.Clear(); return null; });
