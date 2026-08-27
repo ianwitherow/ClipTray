@@ -60,7 +60,8 @@ public partial class SettingsPanel : UserControl
             ? "Registered as a scheduled task so it can start with admin rights and no UAC prompt."
             : "Added to the startup list for your account.";
 
-        CompactSwitch.IsChecked = settings.CompactList;
+        CompactSwitch.IsChecked = settings.CompactTextList;
+        CompactImagesSwitch.IsChecked = settings.CompactImageList;
         HideOnBlurSwitch.IsChecked = settings.HideOnFocusLoss;
         KeepOpenSwitch.IsChecked = settings.KeepOpenAfterPaste;
         AtCursorSwitch.IsChecked = settings.ShowAtCursor;
@@ -181,8 +182,10 @@ public partial class SettingsPanel : UserControl
     private void Switch_Changed(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
-        bool compactChanged = _settings.CompactList != (CompactSwitch.IsChecked == true);
-        _settings.CompactList = CompactSwitch.IsChecked == true;
+        bool compactChanged = _settings.CompactTextList != (CompactSwitch.IsChecked == true)
+                           || _settings.CompactImageList != (CompactImagesSwitch.IsChecked == true);
+        _settings.CompactTextList = CompactSwitch.IsChecked == true;
+        _settings.CompactImageList = CompactImagesSwitch.IsChecked == true;
         _settings.HideOnFocusLoss = HideOnBlurSwitch.IsChecked == true;
         _settings.KeepOpenAfterPaste = KeepOpenSwitch.IsChecked == true;
         _settings.ShowAtCursor = AtCursorSwitch.IsChecked == true;

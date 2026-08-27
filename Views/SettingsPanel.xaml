@@ -72,11 +72,25 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <StackPanel Margin="0,0,14,0">
-                            <TextBlock Text="Compact list" Style="{StaticResource Label1}" />
+                            <TextBlock Text="Compact text list" Style="{StaticResource Label1}" />
                             <TextBlock Text="One line per clip with a date column, instead of two lines with the source app."
                                        Style="{StaticResource Label2}" Margin="0,2,0,0" />
                         </StackPanel>
                         <CheckBox x:Name="CompactSwitch" Grid.Column="1" Style="{StaticResource ToggleSwitch}"
+                                  Click="Switch_Changed" />
+                    </Grid>
+
+                    <Grid Margin="0,0,0,13">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Margin="0,0,14,0">
+                            <TextBlock Text="Compact image grid" Style="{StaticResource Label1}" />
+                            <TextBlock Text="Smaller tiles on the Images tab."
+                                       Style="{StaticResource Label2}" Margin="0,2,0,0" />
+                        </StackPanel>
+                        <CheckBox x:Name="CompactImagesSwitch" Grid.Column="1" Style="{StaticResource ToggleSwitch}"
                                   Click="Switch_Changed" />
                     </Grid>
 

@@ -26,7 +26,8 @@ back into the app you were working in.
   to 100 characters, and the search box matches them too.
 - **Pinned clips** stay at the top and survive both trimming and *Clear*.
 - **Two densities** - a compact one line per clip with a date column (the default), or the roomy
-  view (two lines, source app, type chip). Toggle from the title bar, `Ctrl+D`, or Settings.
+  view (two lines, source app, type chip). Toggle from the title bar, `Ctrl+D`, or Settings;
+  each tab remembers its own density.
 
 ## Working with apps that run as administrator
 

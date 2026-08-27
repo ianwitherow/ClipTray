@@ -90,14 +90,19 @@
                            Visibility="{Binding SourceIcon, Converter={StaticResource NullToCollapsed}}" />
                 </StackPanel>
 
-                <TextBlock Grid.Column="1" Text="{Binding Note}" FontSize="11.5" FontWeight="SemiBold"
-                           Foreground="{DynamicResource Accent}" VerticalAlignment="Center"
-                           TextTrimming="CharacterEllipsis" MaxWidth="140" Margin="0,0,8,0"
-                           Visibility="{Binding Note, Converter={StaticResource NullToCollapsed}}" />
-
-                <TextBlock Grid.Column="2" Text="{Binding OneLine}" FontSize="12.5"
+                <TextBlock Grid.Column="1" Text="{Binding OneLine}" FontSize="12.5"
                            Foreground="{StaticResource Text1}" TextWrapping="NoWrap"
                            TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="8,0,0,0" MaxWidth="130"
+                            VerticalAlignment="Center"
+                            Visibility="{Binding Note, Converter={StaticResource NullToCollapsed}}">
+                    <TextBlock Text="&#xE8EC;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                               FontSize="9" Margin="0,0,4,0" VerticalAlignment="Center"
+                               Foreground="{DynamicResource Accent}" Opacity="0.85" />
+                    <TextBlock Text="{Binding Note}" FontSize="10.5" VerticalAlignment="Center"
+                               Foreground="{DynamicResource Accent}" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
 
                 <TextBlock Grid.Column="3" Text="&#xE718;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
                            FontSize="9.5" Margin="7,0,0,0" VerticalAlignment="Center"
