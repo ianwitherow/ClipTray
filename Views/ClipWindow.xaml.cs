@@ -29,6 +29,9 @@ public partial class ClipWindow : Window
     private bool _pasting;           // focus is deliberately handed away: don't auto-hide
     private bool _noteOpen;
     private ClipItem? _noteTarget;
+    // Last clip pasted/copied from this window, re-highlighted next time it opens.
+    private string? _lastUsedTextId;
+    private string? _lastUsedImageId;
     private readonly DispatcherTimer _clockTimer;
     private readonly DispatcherTimer _searchDebounce;
 
@@ -48,6 +51,12 @@ public partial class ClipWindow : Window
         ImageView = BuildView(_history.ImageItems, MatchesImage);
 
         _history.Resorted += () => Dispatcher.BeginInvoke(RefreshViews);
+
+        // The last-used highlight survives restarts via the history's usage stamps. A clip
+        // that was never used from here reports LastUsedUtc == CreatedUtc (and a re-copy
+        // bumps CreatedUtc), so a genuine use is a stamp that differs from creation.
+        _lastUsedTextId = LastUsed(_history.TextItems);
+        _lastUsedImageId = LastUsed(_history.ImageItems);
 
         Settings.Initialize(_settings, _history);
         Settings.BackRequested += CloseSettings;
@@ -78,6 +87,11 @@ public partial class ClipWindow : Window
         PreviewKeyDown += OnPreviewKeyDown;
         PreviewTextInput += OnPreviewTextInput;
     }
+
+    private static string? LastUsed(IEnumerable<ClipItem> items) => items
+        .Where(i => i.UseCount > 0 && i.LastUsedUtc != i.CreatedUtc)
+        .OrderByDescending(i => i.LastUsedUtc)
+        .FirstOrDefault()?.Id;
 
     private static ICollectionView BuildView(IEnumerable source, Predicate<object> filter)
     {
@@ -175,8 +189,8 @@ public partial class ClipWindow : Window
         _target = target;
         if (_settingsOpen) CloseSettings();
 
-        // Always come back to Text with the newest clip highlighted: the shortcut then means
-        // a predictable "paste what I just copied", whatever tab was last used.
+        // Always come back to Text, with the clip last used from here highlighted (or the
+        // newest one when nothing was used yet), whatever tab was last open.
         Tabs.SelectedIndex = 0;
 
         PositionWindow();
@@ -186,7 +200,7 @@ public partial class ClipWindow : Window
 
         SearchText.Focus();
         ImageList.SelectedIndex = -1;
-        SelectFirst();
+        SelectLastUsedOrFirst();
         UpdateHint();
 
         // A short rise + fade reads as "this window came to you".
@@ -387,10 +401,30 @@ public partial class ClipWindow : Window
         list.ScrollIntoView(list.Items[0]);
     }
 
+    /// <summary>Highlights the clip that was last pasted or copied from here, falling back
+    /// to the newest one. Using a clip does not float it to the top, so the last-used clip
+    /// is often somewhere down the list.</summary>
+    private void SelectLastUsedOrFirst()
+    {
+        var list = ActiveList;
+        string? id = IsTextTab ? _lastUsedTextId : _lastUsedImageId;
+        if (id != null)
+        {
+            foreach (var item in list.Items)
+            {
+                if (item is not ClipItem clip || clip.Id != id) continue;
+                list.SelectedItem = item;
+                list.ScrollIntoView(item);
+                return;
+            }
+        }
+        SelectFirst();
+    }
+
     private void Tabs_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (!IsLoaded || e.OriginalSource != Tabs) return;
-        if (ActiveList.SelectedIndex < 0) SelectFirst();
+        if (ActiveList.SelectedIndex < 0) SelectLastUsedOrFirst();
         UpdateDensityButton();
         UpdateHint();
     }
@@ -455,20 +489,19 @@ public partial class ClipWindow : Window
             var text = string.Join(Environment.NewLine, items.Select(i => i.Text));
             bool keepOpen = paste && _settings.KeepOpenAfterPaste;
 
-            // Hide before touching the clipboard: writing can take seconds when another
-            // process is holding the clipboard open, and the window should not sit there
-            // frozen while we wait our turn.
-            if (!keepOpen) HideWindow();
-
+            // Write before hiding: the instant the window hides, the target regains focus,
+            // and many apps open the clipboard right then to refresh their paste state -
+            // which would leave our own write stuck in a retry cycle. While we still hold
+            // focus the clipboard is quiet, and the write is quick.
             App.Cur.NoteSelfCopy();
             if (!await ClipboardIO.SetTextAsync(text))
             {
                 App.Cur.CancelSelfCopy();
-                if (!IsVisible) ShowWindow(_target);
                 SetStatus("The clipboard is locked by another app - nothing was pasted");
                 return;
             }
             MarkUsed(items);
+            if (!keepOpen) HideWindow();
 
             if (paste)
             {
@@ -508,10 +541,17 @@ public partial class ClipWindow : Window
 
     private void MarkUsed(IEnumerable<ClipItem> items)
     {
+        ClipItem? first = null;
         foreach (var i in items)
         {
+            first ??= i;
             i.LastUsedUtc = DateTime.UtcNow;
             i.UseCount++;
+        }
+        if (first != null)
+        {
+            if (first.Kind == ClipKind.Text) _lastUsedTextId = first.Id;
+            else _lastUsedImageId = first.Id;
         }
         _history.QueueSave();
     }

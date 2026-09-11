@@ -75,6 +75,7 @@ internal static class Native
     public static extern int GetClassName(IntPtr hWnd, StringBuilder text, int count);
 
     public const int SW_RESTORE = 9;
+    public const uint GA_ROOT = 2;
     public const uint GA_ROOTOWNER = 3;
     public const int ASFW_ANY = -1;
 

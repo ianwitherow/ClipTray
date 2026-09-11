@@ -55,11 +55,28 @@ public static class PasteService
         }
     }
 
-    /// <summary>Focus <paramref name="target"/> then send the paste chord.</summary>
+    /// <summary>Focus <paramref name="target"/> and send the paste chord as soon as it
+    /// actually holds the foreground, rather than guessing with a fixed delay.</summary>
     public static async Task PasteInto(IntPtr target, int delayMs, bool shiftInsert)
     {
         Native.ReleaseHeldModifiers();
         Focus(target);
+
+        // The handoff is usually a few milliseconds but can straggle. Poll for the target
+        // (or anything in its window tree - apps often give focus to a child or popup) to
+        // reach the foreground; delayMs then serves as a short settle time on top, for
+        // apps that need a beat after activation before they accept input.
+        if (Native.IsWindow(target))
+        {
+            var root = Native.GetAncestor(target, Native.GA_ROOT);
+            for (int waited = 0; waited < 500; waited += 10)
+            {
+                var fg = Native.GetForegroundWindow();
+                if (fg == target || (fg != IntPtr.Zero && Native.GetAncestor(fg, Native.GA_ROOT) == root))
+                    break;
+                await Task.Delay(10);
+            }
+        }
         await Task.Delay(Math.Clamp(delayMs, 20, 1000));
 
         if (shiftInsert)
