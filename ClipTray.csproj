@@ -32,4 +32,13 @@
     <Resource Include="Assets\app.ico" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- WPF's stylus stack runs a background "pen thread" that activates PenIMC through SxS
+         COM. That activation fails intermittently (after sleep/resume, device changes, long
+         uptimes) with "SxS COM registration of PenIMC_cor3.dll failed", and because it is on a
+         worker thread the exception kills the process. ClipTray has no pen or touch features;
+         touch still arrives as mouse input with this off. -->
+    <RuntimeHostConfigurationOption Include="Switch.System.Windows.Input.Stylus.DisableStylusAndTouchSupport" Value="true" />
+  </ItemGroup>
+
 </Project>

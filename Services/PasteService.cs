@@ -30,6 +30,9 @@ public static class PasteService
         return hwnd;
     }
 
+    /// <summary>Gives the foreground to <paramref name="target"/>. Call it while our window is
+    /// still the active one: Windows only reliably lets the foreground app give focus away,
+    /// and hiding first would let Windows pick a successor on its own.</summary>
     public static bool Focus(IntPtr target)
     {
         if (target == IntPtr.Zero || !Native.IsWindow(target)) return false;
@@ -55,29 +58,36 @@ public static class PasteService
         }
     }
 
-    /// <summary>Focus <paramref name="target"/> and send the paste chord as soon as it
-    /// actually holds the foreground, rather than guessing with a fixed delay.</summary>
-    public static async Task PasteInto(IntPtr target, int delayMs, bool shiftInsert)
+    /// <summary>Lets the click or keystroke that chose the clip finish while our window still
+    /// has focus. Otherwise the second mouse-up of a double-click lands in whatever window is
+    /// under the cursor once we hide (which counts as that app's input and can veto our focus
+    /// handoff), and a still-held hotkey modifier would mangle the synthetic paste chord.</summary>
+    public static async Task SettleInput()
     {
+        for (int waited = 0; waited < 1000 && Native.MouseButtonHeld(); waited += 10)
+            await Task.Delay(10);
         Native.ReleaseHeldModifiers();
-        Focus(target);
+    }
 
-        // The handoff is usually a few milliseconds but can straggle. Poll for the target
-        // (or anything in its window tree - apps often give focus to a child or popup) to
-        // reach the foreground; delayMs then serves as a short settle time on top, for
-        // apps that need a beat after activation before they accept input.
-        if (Native.IsWindow(target))
+    /// <summary>Sends the paste chord once <paramref name="target"/> holds the foreground.
+    /// The caller hands focus over first. Returns false, having sent nothing, if the target
+    /// never got there: a paste must never land in some other window.</summary>
+    public static async Task<bool> PasteInto(IntPtr target, int delayMs, bool shiftInsert)
+    {
+        if (!Native.IsWindow(target)) return false;
+
+        // The handoff is usually a few milliseconds but can straggle. If it still has not
+        // happened after a while, try once more (with the thread-input fallback).
+        if (!await WaitForForeground(target, 300))
         {
-            var root = Native.GetAncestor(target, Native.GA_ROOT);
-            for (int waited = 0; waited < 500; waited += 10)
-            {
-                var fg = Native.GetForegroundWindow();
-                if (fg == target || (fg != IntPtr.Zero && Native.GetAncestor(fg, Native.GA_ROOT) == root))
-                    break;
-                await Task.Delay(10);
-            }
+            Focus(target);
+            if (!await WaitForForeground(target, 700)) return false;
         }
+
+        // A short settle on top, for apps that need a beat after activation before they
+        // accept input. Check again afterwards in case the user clicked away meanwhile.
         await Task.Delay(Math.Clamp(delayMs, 20, 1000));
+        if (!HoldsForeground(target)) return false;
 
         if (shiftInsert)
         {
@@ -95,5 +105,26 @@ public static class PasteService
                 ((ushort)Native.VK_V, true),
                 ((ushort)Native.VK_CONTROL, true));
         }
+        return true;
+    }
+
+    private static async Task<bool> WaitForForeground(IntPtr target, int timeoutMs)
+    {
+        for (int waited = 0; ; waited += 10)
+        {
+            if (HoldsForeground(target)) return true;
+            if (waited >= timeoutMs) return false;
+            await Task.Delay(10);
+        }
+    }
+
+    /// <summary>The target, or another window of the same window family (apps often hand
+    /// activation to an owned popup or dialog), is in the foreground.</summary>
+    private static bool HoldsForeground(IntPtr target)
+    {
+        var fg = Native.GetForegroundWindow();
+        if (fg == IntPtr.Zero || !Native.IsWindow(target)) return false;
+        if (fg == target) return true;
+        return Native.GetAncestor(fg, Native.GA_ROOTOWNER) == Native.GetAncestor(target, Native.GA_ROOTOWNER);
     }
 }

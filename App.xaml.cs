@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Text;
 using System.Windows;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -53,28 +54,74 @@ public partial class App : Application
     private bool _paused;
     private IntPtr _lastForeground;
 
+    private const string AfterCrashFlag = "--after-crash";
+    private const string RestartedByWindowsFlag = "--restarted-by-windows";
+    private const string WatchdogFlag = "--watchdog";
+    private const long WatchdogGraceMs = 3 * 60 * 1000;
+
+    private DispatcherTimer? _heartbeat;
+    private string? _endSessionReason;
+
+    /// <summary>True once this process is the running instance, i.e. one worth restarting.</summary>
+    private volatile bool _isPrimary;
+
     protected override void OnStartup(StartupEventArgs e)
     {
+        InstallCrashHandlers();
         base.OnStartup(e);
 
         // Headless switches, used by the installer and uninstaller.
         if (HandleCommandLine(e.Args)) return;
 
-        _mutex = new Mutex(true, MutexName, out bool isFirst);
+        bool HasArg(string flag) => e.Args.Any(a => a.Equals(flag, StringComparison.OrdinalIgnoreCase));
+        bool afterCrash = HasArg(AfterCrashFlag);
+        bool watchdog = HasArg(WatchdogFlag);
+        bool quietLaunch = watchdog || HasArg("--tray");
+
+        if (watchdog)
+        {
+            // Right after a reboot the sign-in task is about to start us; let it. And never
+            // override the user's own Exit: that stands until they start ClipTray again.
+            if (Environment.TickCount64 < WatchdogGraceMs || Lifecycle.UserAskedToStayClosed())
+            {
+                Shutdown();
+                return;
+            }
+        }
+
+        bool isFirst;
+        if (afterCrash)
+        {
+            // We were launched by a dying instance. Windows Error Reporting can keep it alive
+            // for a while writing a dump, so wait for its mutex rather than bowing out to it.
+            _mutex = new Mutex(false, MutexName);
+            try { isFirst = _mutex.WaitOne(TimeSpan.FromSeconds(60)); }
+            catch (AbandonedMutexException) { isFirst = true; }
+        }
+        else
+        {
+            _mutex = new Mutex(true, MutexName, out isFirst);
+        }
+
         if (!isFirst)
         {
-            // Another copy is already running: ask it to come forward and step aside.
-            try { EventWaitHandle.OpenExisting(ShowSignalName).Set(); } catch { }
+            // Another copy is already running. A user launching us means "show me"; the
+            // sign-in task or the watchdog finding it running means all is well: stay silent.
+            if (!quietLaunch)
+                try { EventWaitHandle.OpenExisting(ShowSignalName).Set(); } catch { }
+            _mutex.Dispose();
+            _mutex = null;
             Shutdown();
             return;
         }
+        _isPrimary = true;
+        string? previousEnd = Lifecycle.Begin(e.Args);
         StartShowSignalListener();
 
-        DispatcherUnhandledException += (_, args) =>
-        {
-            LogCrash(args.Exception);
-            args.Handled = true;
-        };
+        // If Windows closes us to install an update (Restart Manager), have it start us again.
+        // Crashes are handled by our own restart, and reboots by the logon task.
+        try { Native.RegisterApplicationRestart($"--tray {RestartedByWindowsFlag}", Native.RESTART_NO_CRASH | Native.RESTART_NO_REBOOT); }
+        catch (Exception ex) { ErrorLog.Write("RegisterApplicationRestart failed", ex); }
 
         _settings = AppSettings.Load();
         Theme.ApplyAccent(_settings.Accent);
@@ -82,12 +129,25 @@ public partial class App : Application
 
         _history = new HistoryStore(_settings);
         _history.Load();
+        if (_history.LoadFailureBackup is { } backup)
+        {
+            WinForms.MessageBox.Show(
+                "ClipTray could not read its saved clipboard history, so it is starting empty.\n\n" +
+                $"The unreadable file has been kept here, untouched:\n{backup}\n\n" +
+                $"Details are in {ErrorLog.PathName}",
+                "ClipTray", WinForms.MessageBoxButtons.OK, WinForms.MessageBoxIcon.Warning);
+        }
 
         _messages = new MessageWindow();
         _messages.ClipboardUpdated += OnClipboardUpdated;
         _messages.HotkeyPressed += OnHotkeyPressed;
 
         _window = new ClipWindow(_settings, _history) { Icon = WindowIcon };
+        HookSessionEnd();
+
+        _heartbeat = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMinutes(1) };
+        _heartbeat.Tick += (_, _) => Lifecycle.Heartbeat();
+        _heartbeat.Start();
 
         _readDebounce = new DispatcherTimer(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(70) };
         _readDebounce.Tick += (_, _) => { _readDebounce.Stop(); CaptureClipboard(); };
@@ -107,7 +167,26 @@ public partial class App : Application
         Autostart.RefreshIfNeeded();
         _settings.StartWithWindows = Autostart.IsEnabled();
 
-        if (!_settings.FirstRunDone)
+        if (afterCrash)
+        {
+            _tray.ShowBalloonTip(10000, "ClipTray restarted after a crash",
+                $"Your history was kept. Details are in {ErrorLog.PathName}",
+                WinForms.ToolTipIcon.Warning);
+        }
+        else if (e.Args.Any(a => a.Equals(RestartedByWindowsFlag, StringComparison.OrdinalIgnoreCase)))
+        {
+            _tray.ShowBalloonTip(10000, "ClipTray is back",
+                "Windows closed it to install an update, then restarted it.",
+                WinForms.ToolTipIcon.Info);
+        }
+        else if (previousEnd != null || watchdog)
+        {
+            _tray.ShowBalloonTip(15000,
+                watchdog ? "ClipTray was restarted" : "ClipTray wasn't running",
+                $"{previousEnd ?? "It was not running."} Nothing was recorded while it was closed.",
+                WinForms.ToolTipIcon.Warning);
+        }
+        else if (!_settings.FirstRunDone)
         {
             _settings.FirstRunDone = true;
             _settings.Save();
@@ -145,6 +224,8 @@ public partial class App : Application
 
         if (Has("--quit"))
         {
+            // The running copy only sees an anonymous signal; this is where we know who asked.
+            ErrorLog.Write($"--quit requested by {Lifecycle.DescribeParent()}");
             try { EventWaitHandle.OpenExisting(QuitSignalName).Set(); } catch { }
             Shutdown();
             return true;
@@ -180,7 +261,7 @@ public partial class App : Application
         menu.Items.Add(TrayMenu.Separator());
         menu.Items.Add(TrayMenu.Item("Clear all history", (_, _) => ClearEverything()));
         menu.Items.Add(TrayMenu.Separator());
-        menu.Items.Add(TrayMenu.Item("Exit ClipTray", (_, _) => ExitApp()));
+        menu.Items.Add(TrayMenu.Item("Exit ClipTray", (_, _) => ExitApp("Exit chosen from the tray menu", userChose: true, stayClosed: true)));
 
         menu.Opening += (_, _) =>
         {
@@ -370,8 +451,8 @@ public partial class App : Application
 
     private void StartShowSignalListener()
     {
-        _showSignal = new EventWaitHandle(false, EventResetMode.AutoReset, ShowSignalName);
-        _quitSignal = new EventWaitHandle(false, EventResetMode.AutoReset, QuitSignalName);
+        _showSignal = CreateSignal(ShowSignalName);
+        _quitSignal = CreateSignal(QuitSignalName);
 
         var thread = new Thread(() =>
         {
@@ -380,15 +461,65 @@ public partial class App : Application
             {
                 int which = WaitHandle.WaitAny(handles);
                 if (which == 0) Dispatcher.BeginInvoke(() => ShowWindow());
-                else Dispatcher.BeginInvoke(ExitApp);
+                else Dispatcher.BeginInvoke(() => ExitApp(
+                    "a --quit request (the ClipTray installer/uninstaller or a script; see errors.log for which)"));
             }
         })
         { IsBackground = true, Name = "ClipTray.Signals" };
         thread.Start();
     }
 
-    private void ExitApp()
+    /// <summary>Creates a named signal that any process of the same user can set. When we run
+    /// elevated, the default security only admits elevated callers, so a second launch from
+    /// Explorer could not bring us forward and `--quit` from a normal shell did nothing.</summary>
+    private static EventWaitHandle CreateSignal(string name)
     {
+        try
+        {
+            var user = System.Security.Principal.WindowsIdentity.GetCurrent().User!;
+            var security = new System.Security.AccessControl.EventWaitHandleSecurity();
+            security.AddAccessRule(new System.Security.AccessControl.EventWaitHandleAccessRule(user,
+                System.Security.AccessControl.EventWaitHandleRights.Synchronize |
+                System.Security.AccessControl.EventWaitHandleRights.Modify,
+                System.Security.AccessControl.AccessControlType.Allow));
+            return System.Threading.EventWaitHandleAcl.Create(false, EventResetMode.AutoReset, name, out _, security);
+        }
+        catch (Exception ex)
+        {
+            ErrorLog.Write($"Could not secure signal {name}; using default security", ex);
+            return new EventWaitHandle(false, EventResetMode.AutoReset, name);
+        }
+    }
+
+    /// <summary>Watches for Windows ending the session or closing us via Restart Manager, so
+    /// the reason is recorded and history saved before WPF shuts the app down.</summary>
+    private void HookSessionEnd()
+    {
+        var hwnd = new WindowInteropHelper(_window).EnsureHandle();
+        HwndSource.FromHwnd(hwnd)?.AddHook((IntPtr _, int msg, IntPtr wParam, IntPtr lParam, ref bool _) =>
+        {
+            if (msg == Native.WM_QUERYENDSESSION)
+            {
+                long flags = lParam.ToInt64();
+                _endSessionReason =
+                    (flags & Native.ENDSESSION_CLOSEAPP) != 0 ? "Windows Restart Manager (an installer or updater needed ClipTray closed)"
+                    : (flags & Native.ENDSESSION_LOGOFF) != 0 ? "Windows signing you out"
+                    : "Windows shutting down or restarting";
+            }
+            else if (msg == Native.WM_ENDSESSION && wParam != IntPtr.Zero)
+            {
+                bool expected = _endSessionReason is null || !_endSessionReason.StartsWith("Windows Restart Manager");
+                // A sign-out or shutdown is not news; a Restart Manager closure is.
+                Lifecycle.End(_endSessionReason ?? "Windows ending the session", userChose: expected);
+                try { _history.SaveBlocking(); } catch (Exception ex) { ErrorLog.Write("Save at session end failed", ex); }
+            }
+            return IntPtr.Zero;
+        });
+    }
+
+    private void ExitApp(string reason, bool userChose = false, bool stayClosed = false)
+    {
+        Lifecycle.End(reason, userChose, stayClosed);
         _history.SaveBlocking();
         _history.PurgeUndoHistory();
         Shutdown();
@@ -396,6 +527,10 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        // Only reached without a recorded reason if something shut WPF down that we did not
+        // anticipate; record it anyway so the next run can say so.
+        if (_isPrimary) Lifecycle.End($"an unexpected application shutdown (exit code {e.ApplicationExitCode})");
+        _heartbeat?.Stop();
         ClipboardIO.FlushOnExit();
         try
         {
@@ -414,14 +549,116 @@ public partial class App : Application
         base.OnExit(e);
     }
 
-    private static void LogCrash(Exception ex)
+    // ----------------------------------------------------------- crash safety
+
+    private const int CrashLoopLimit = 3;
+    private static readonly TimeSpan CrashLoopWindow = TimeSpan.FromMinutes(10);
+    private static string CrashStampsPath => Path.Combine(AppSettings.DataDir, "crashes.txt");
+    private int _dying;
+
+    private void InstallCrashHandlers()
+    {
+        // UI thread: log and keep going. The app stays usable and nothing is lost.
+        DispatcherUnhandledException += (_, args) =>
+        {
+            ErrorLog.Write("Unhandled UI exception (recovered)", args.Exception);
+            args.Handled = true;
+        };
+
+        // WinForms (tray icon and menu) would otherwise show its own "unhandled exception"
+        // dialog, or end the process, depending on how it is configured.
+        try
+        {
+            WinForms.Application.SetUnhandledExceptionMode(WinForms.UnhandledExceptionMode.CatchException);
+            WinForms.Application.ThreadException += (_, args) =>
+                ErrorLog.Write("Unhandled tray exception (recovered)", args.Exception);
+        }
+        catch (Exception ex) { ErrorLog.Write("Could not hook WinForms exceptions", ex); }
+
+        TaskScheduler.UnobservedTaskException += (_, args) =>
+        {
+            ErrorLog.Write("Unobserved task exception (recovered)", args.Exception);
+            args.SetObserved();
+        };
+
+        // Any other thread: .NET will end the process once this returns, and nothing can stop
+        // that. Use the time to save, then start a fresh copy so capture carries on.
+        AppDomain.CurrentDomain.UnhandledException += (_, args) =>
+            OnFatalException(args.ExceptionObject as Exception);
+    }
+
+    private void OnFatalException(Exception? ex)
+    {
+        if (Interlocked.Exchange(ref _dying, 1) != 0) return;
+        ErrorLog.Write("FATAL: unhandled exception, process is ending", ex);
+        if (!_isPrimary) return;
+
+        SaveAndCleanUpBeforeDeath();
+
+        int recent = RecordCrashAndCountRecent();
+        // In a crash loop, stay down (the watchdog included) until the user starts it again.
+        Lifecycle.End($"a crash ({ex?.GetType().Name ?? "unknown error"})", stayClosed: recent >= CrashLoopLimit);
+        if (recent >= CrashLoopLimit)
+        {
+            ErrorLog.Write($"Not restarting: {recent} crashes in {CrashLoopWindow.TotalMinutes:0} minutes");
+            // A visible message is the point: a silently dead clipboard manager is the one
+            // failure that loses data unnoticed.
+            try
+            {
+                WinForms.MessageBox.Show(
+                    $"ClipTray has crashed {recent} times in the last {CrashLoopWindow.TotalMinutes:0} minutes, " +
+                    "so it has stopped restarting itself. Your clipboard is not being recorded.\n\n" +
+                    $"Details are in {ErrorLog.PathName}",
+                    "ClipTray stopped", WinForms.MessageBoxButtons.OK, WinForms.MessageBoxIcon.Error);
+            }
+            catch { }
+            return;
+        }
+
+        try
+        {
+            var exe = Environment.ProcessPath;
+            if (exe is null) throw new InvalidOperationException("Process path unknown");
+            Process.Start(new ProcessStartInfo(exe, AfterCrashFlag) { UseShellExecute = false });
+            ErrorLog.Write("Restarted a fresh instance");
+        }
+        catch (Exception startEx) { ErrorLog.Write("Could not restart after crash", startEx); }
+    }
+
+    /// <summary>Flushes history and removes the tray icon (so no ghost is left behind). Runs on
+    /// the UI thread, which is still alive when another thread is the one crashing.</summary>
+    private void SaveAndCleanUpBeforeDeath()
+    {
+        void Work()
+        {
+            try { _history?.SaveBlocking(); }
+            catch (Exception ex) { ErrorLog.Write("Emergency save failed", ex); }
+            try { if (_tray != null) { _tray.Visible = false; _tray.Dispose(); } } catch { }
+        }
+
+        try
+        {
+            if (Dispatcher.CheckAccess()) Work();
+            else Dispatcher.Invoke(Work, DispatcherPriority.Send, CancellationToken.None, TimeSpan.FromSeconds(5));
+        }
+        catch (Exception ex) { ErrorLog.Write("Emergency save could not run", ex); }
+    }
+
+    private static int RecordCrashAndCountRecent()
     {
         try
         {
             Directory.CreateDirectory(AppSettings.DataDir);
-            File.AppendAllText(Path.Combine(AppSettings.DataDir, "errors.log"),
-                $"{DateTime.Now:u} {ex}{Environment.NewLine}{Environment.NewLine}", Encoding.UTF8);
+            var cutoff = DateTime.UtcNow - CrashLoopWindow;
+            var stamps = File.Exists(CrashStampsPath)
+                ? File.ReadAllLines(CrashStampsPath)
+                    .Select(l => DateTime.TryParse(l, null, System.Globalization.DateTimeStyles.RoundtripKind, out var t) ? t : (DateTime?)null)
+                    .Where(t => t > cutoff).Select(t => t!.Value).ToList()
+                : new List<DateTime>();
+            stamps.Add(DateTime.UtcNow);
+            File.WriteAllLines(CrashStampsPath, stamps.Select(t => t.ToString("O")));
+            return stamps.Count;
         }
-        catch { }
+        catch { return 1; }
     }
 }

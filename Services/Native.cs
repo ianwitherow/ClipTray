@@ -170,7 +170,13 @@ internal static class Native
     [DllImport("user32.dll")] public static extern short GetKeyState(int vKey);
 
     public const int VK_CONTROL = 0x11, VK_SHIFT = 0x10, VK_MENU = 0x12,
-                     VK_LWIN = 0x5B, VK_RWIN = 0x5C, VK_V = 0x56;
+                     VK_LWIN = 0x5B, VK_RWIN = 0x5C, VK_V = 0x56,
+                     VK_LBUTTON = 0x01, VK_RBUTTON = 0x02, VK_MBUTTON = 0x04;
+
+    /// <summary>Whether any mouse button is physically down. Both main buttons are checked
+    /// because GetAsyncKeyState reports physical buttons, not the swapped left-handed ones.</summary>
+    public static bool MouseButtonHeld() =>
+        new[] { VK_LBUTTON, VK_RBUTTON, VK_MBUTTON }.Any(vk => (GetAsyncKeyState(vk) & 0x8000) != 0);
 
     public static void SendKeyChord(params (ushort vk, bool up)[] keys)
     {
@@ -213,6 +219,31 @@ internal static class Native
     public static extern bool QueryFullProcessImageName(IntPtr hProcess, uint flags, StringBuilder name, ref int size);
 
     private const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct PROCESS_BASIC_INFORMATION
+    {
+        public IntPtr ExitStatus;
+        public IntPtr PebBaseAddress;
+        public IntPtr AffinityMask;
+        public IntPtr BasePriority;
+        public IntPtr UniqueProcessId;
+        public IntPtr InheritedFromUniqueProcessId;
+    }
+
+    [DllImport("ntdll.dll")]
+    public static extern int NtQueryInformationProcess(IntPtr process, int infoClass,
+        ref PROCESS_BASIC_INFORMATION info, int size, out int returned);
+
+    // ---- restart manager / session end --------------------------------------
+    /// <summary>Asks Windows to relaunch us with these arguments after it closes us to
+    /// install an update or patch (Restart Manager).</summary>
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    public static extern int RegisterApplicationRestart(string? commandLine, int flags);
+
+    public const int RESTART_NO_CRASH = 1, RESTART_NO_HANG = 2, RESTART_NO_PATCH = 4, RESTART_NO_REBOOT = 8;
+    public const int WM_QUERYENDSESSION = 0x0011, WM_ENDSESSION = 0x0016;
+    public const long ENDSESSION_CLOSEAPP = 0x1, ENDSESSION_CRITICAL = 0x40000000, ENDSESSION_LOGOFF = 0x80000000;
 
     public static string? GetProcessPath(IntPtr hwnd)
     {

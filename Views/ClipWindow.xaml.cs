@@ -26,12 +26,12 @@ public partial class ClipWindow : Window
     private bool _dialogOpen;
     private bool _sticky;            // "keep open" pin: suspends hide-on-blur
     private bool _settingsOpen;
-    private bool _pasting;           // focus is deliberately handed away: don't auto-hide
+    private bool _handingOff;        // focus is deliberately handed away: don't auto-hide
     private bool _noteOpen;
     private ClipItem? _noteTarget;
-    // Last clip pasted/copied from this window, re-highlighted next time it opens.
-    private string? _lastUsedTextId;
-    private string? _lastUsedImageId;
+    // Clips used from here, floated to the top once the window hides (not while it is open,
+    // so the list does not jump about under a keep-open paste session).
+    private readonly List<ClipItem> _usedSinceShown = new();
     private readonly DispatcherTimer _clockTimer;
     private readonly DispatcherTimer _searchDebounce;
 
@@ -51,12 +51,6 @@ public partial class ClipWindow : Window
         ImageView = BuildView(_history.ImageItems, MatchesImage);
 
         _history.Resorted += () => Dispatcher.BeginInvoke(RefreshViews);
-
-        // The last-used highlight survives restarts via the history's usage stamps. A clip
-        // that was never used from here reports LastUsedUtc == CreatedUtc (and a re-copy
-        // bumps CreatedUtc), so a genuine use is a stamp that differs from creation.
-        _lastUsedTextId = LastUsed(_history.TextItems);
-        _lastUsedImageId = LastUsed(_history.ImageItems);
 
         Settings.Initialize(_settings, _history);
         Settings.BackRequested += CloseSettings;
@@ -87,11 +81,6 @@ public partial class ClipWindow : Window
         PreviewKeyDown += OnPreviewKeyDown;
         PreviewTextInput += OnPreviewTextInput;
     }
-
-    private static string? LastUsed(IEnumerable<ClipItem> items) => items
-        .Where(i => i.UseCount > 0 && i.LastUsedUtc != i.CreatedUtc)
-        .OrderByDescending(i => i.LastUsedUtc)
-        .FirstOrDefault()?.Id;
 
     private static ICollectionView BuildView(IEnumerable source, Predicate<object> filter)
     {
@@ -189,8 +178,8 @@ public partial class ClipWindow : Window
         _target = target;
         if (_settingsOpen) CloseSettings();
 
-        // Always come back to Text, with the clip last used from here highlighted (or the
-        // newest one when nothing was used yet), whatever tab was last open.
+        // Always come back to Text, scrolled to the top with the clip currently on the
+        // clipboard highlighted, whatever tab was last open.
         Tabs.SelectedIndex = 0;
 
         PositionWindow();
@@ -200,7 +189,7 @@ public partial class ClipWindow : Window
 
         SearchText.Focus();
         ImageList.SelectedIndex = -1;
-        SelectLastUsedOrFirst();
+        SelectCurrentClip();
         UpdateHint();
 
         // A short rise + fade reads as "this window came to you".
@@ -214,13 +203,33 @@ public partial class ClipWindow : Window
         RootShift.BeginAnimation(TranslateTransform.YProperty, rise);
     }
 
-    public void HideWindow()
+    /// <summary>Puts the window away. With <paramref name="returnFocus"/>, the app the user
+    /// came from gets focus back first; pass false when another app is about to take focus
+    /// (opening a link, launching Greenshot).</summary>
+    public void HideWindow(bool returnFocus = true)
     {
         if (!IsVisible) return;
         if (_noteOpen) CloseNoteEditor();
         SaveGeometry();
+
+        // Hiding the active window makes Windows choose a successor by z-order, which is often
+        // not the app we were summoned from. Hand focus back explicitly, before hiding, while
+        // we are still the foreground window and Windows lets us.
+        if (returnFocus && IsActive)
+        {
+            bool outer = _handingOff;   // the paste path calls us mid-handoff
+            _handingOff = true;
+            try { PasteService.Focus(_target); }
+            finally { _handingOff = outer; }
+        }
+
         BeginAnimation(OpacityProperty, null);
         Hide();
+        if (_usedSinceShown.Count > 0)
+        {
+            _history.Promote(_usedSinceShown);
+            _usedSinceShown.Clear();
+        }
         SearchText.Clear();
         ApplyFilter();
         _sticky = false;
@@ -286,8 +295,8 @@ public partial class ClipWindow : Window
 
     private void OnDeactivated(object? sender, EventArgs e)
     {
-        if (_menuOpen || _dialogOpen || _sticky || _pasting || !_settings.HideOnFocusLoss) return;
-        HideWindow();
+        if (_menuOpen || _dialogOpen || _sticky || _handingOff || !_settings.HideOnFocusLoss) return;
+        HideWindow(returnFocus: false);
     }
 
     private void TitleBar_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -401,30 +410,44 @@ public partial class ClipWindow : Window
         list.ScrollIntoView(list.Items[0]);
     }
 
-    /// <summary>Highlights the clip that was last pasted or copied from here, falling back
-    /// to the newest one. Using a clip does not float it to the top, so the last-used clip
-    /// is often somewhere down the list.</summary>
-    private void SelectLastUsedOrFirst()
+    /// <summary>Highlights whatever most recently went onto the clipboard: a fresh copy (or
+    /// re-copy) stamps CreatedUtc, a paste/copy from this window stamps LastUsedUtc. Used
+    /// clips float to the top, so this is normally the first unpinned row; a pinned clip
+    /// keeps its place, so after using one of those it is that row instead. The list always
+    /// opens at the very top, scrolling only if pinned rows push the highlight out of view.</summary>
+    private void SelectCurrentClip()
     {
         var list = ActiveList;
-        string? id = IsTextTab ? _lastUsedTextId : _lastUsedImageId;
-        if (id != null)
+        ClipItem? latest = null;
+        DateTime latestStamp = DateTime.MinValue;
+        foreach (var item in list.Items)
         {
-            foreach (var item in list.Items)
-            {
-                if (item is not ClipItem clip || clip.Id != id) continue;
-                list.SelectedItem = item;
-                list.ScrollIntoView(item);
-                return;
-            }
+            if (item is not ClipItem clip) continue;
+            var stamp = clip.LastUsedUtc > clip.CreatedUtc ? clip.LastUsedUtc : clip.CreatedUtc;
+            if (stamp > latestStamp) { latest = clip; latestStamp = stamp; }
         }
-        SelectFirst();
+
+        FindDescendant<ScrollViewer>(list)?.ScrollToTop();
+        if (latest is null) { SelectFirst(); return; }
+        list.SelectedItem = latest;
+        list.ScrollIntoView(latest);
+    }
+
+    private static T? FindDescendant<T>(DependencyObject root) where T : DependencyObject
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is T hit) return hit;
+            if (FindDescendant<T>(child) is { } deeper) return deeper;
+        }
+        return null;
     }
 
     private void Tabs_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (!IsLoaded || e.OriginalSource != Tabs) return;
-        if (ActiveList.SelectedIndex < 0) SelectLastUsedOrFirst();
+        if (ActiveList.SelectedIndex < 0) SelectCurrentClip();
         UpdateDensityButton();
         UpdateHint();
     }
@@ -501,17 +524,24 @@ public partial class ClipWindow : Window
                 return;
             }
             MarkUsed(items);
-            if (!keepOpen) HideWindow();
+            if (!paste) { HideWindow(); return; }
 
-            if (paste)
+            // Focus is handed to the target on purpose; the deactivation that causes must not
+            // count as "clicked elsewhere" and hide the window.
+            _handingOff = true;
+            bool pasted;
+            try
             {
-                // Focus is handed to the target on purpose; the deactivation that causes
-                // must not count as "clicked elsewhere" and hide the window.
-                _pasting = true;
-                try { await PasteService.PasteInto(_target, _settings.PasteDelayMs, _settings.UseShiftInsert); }
-                finally { _pasting = false; }
-                if (keepOpen) SetStatus("Pasted");
+                await PasteService.SettleInput();
+                // Either way the target gets focus before we let go of it (HideWindow does it
+                // when hiding), so Windows never gets to pick some other window instead.
+                if (keepOpen) PasteService.Focus(_target);
+                else HideWindow();
+                pasted = await PasteService.PasteInto(_target, _settings.PasteDelayMs, _settings.UseShiftInsert);
             }
+            finally { _handingOff = false; }
+
+            if (keepOpen) SetStatus(pasted ? "Pasted" : "Copied - the previous window could not be reached");
         }
         else
         {
@@ -541,18 +571,15 @@ public partial class ClipWindow : Window
 
     private void MarkUsed(IEnumerable<ClipItem> items)
     {
-        ClipItem? first = null;
-        foreach (var i in items)
+        // Stamp the first selected clip last, so it is the one highlighted next time.
+        var now = DateTime.UtcNow;
+        var list = items.ToList();
+        for (int n = list.Count - 1; n >= 0; n--)
         {
-            first ??= i;
-            i.LastUsedUtc = DateTime.UtcNow;
-            i.UseCount++;
+            list[n].LastUsedUtc = now.AddTicks(list.Count - 1 - n);
+            list[n].UseCount++;
         }
-        if (first != null)
-        {
-            if (first.Kind == ClipKind.Text) _lastUsedTextId = first.Id;
-            else _lastUsedImageId = first.Id;
-        }
+        _usedSinceShown.AddRange(list);
         _history.QueueSave();
     }
 
@@ -767,7 +794,7 @@ public partial class ClipWindow : Window
         }
 
         if (opened == 0) { SetStatus("Could not start Greenshot"); return; }
-        HideWindow();
+        HideWindow(returnFocus: false);
     }
 
     private void SaveAs(ClipItem item)
@@ -800,14 +827,14 @@ public partial class ClipWindow : Window
         try
         {
             Process.Start(new ProcessStartInfo("explorer.exe", $"\"{target}\"") { UseShellExecute = true });
-            HideWindow();
+            HideWindow(returnFocus: false);
         }
         catch
         {
             try
             {
                 Process.Start(new ProcessStartInfo(target) { UseShellExecute = true });
-                HideWindow();
+                HideWindow(returnFocus: false);
             }
             catch { SetStatus("Could not open that"); }
         }

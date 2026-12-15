@@ -48,13 +48,21 @@ public class HistoryStore
         public List<ClipItem> Images { get; set; } = new();
     }
 
+    /// <summary>Set when history.json existed but could not be read. The unreadable file has
+    /// been copied here so the next save cannot destroy it.</summary>
+    public string? LoadFailureBackup { get; private set; }
+
     public void Load()
     {
+        // A stray .tmp means a save was cut off before the rename; the real file is the
+        // previous good save, so the leftover is just noise.
+        try { File.Delete(HistoryPath + ".tmp"); } catch { }
+
         try
         {
             if (!File.Exists(HistoryPath)) return;
-            var payload = JsonSerializer.Deserialize<Payload>(File.ReadAllText(HistoryPath), Json);
-            if (payload is null) return;
+            var payload = JsonSerializer.Deserialize<Payload>(File.ReadAllText(HistoryPath), Json)
+                ?? throw new InvalidDataException("history.json deserialised to null");
 
             foreach (var it in payload.Text) TextItems.Add(it);
             foreach (var it in payload.Images)
@@ -63,9 +71,32 @@ public class HistoryStore
                 if (it.ImageFile is { Length: > 0 } && File.Exists(it.ImageFile)) ImageItems.Add(it);
             }
         }
-        catch { }
+        catch (Exception ex)
+        {
+            // Never carry on as if history were empty: the next save would overwrite the file
+            // and the orphan sweep would delete every image. Keep a copy, skip the sweep.
+            ErrorLog.Write("Could not load history.json", ex);
+            TextItems.Clear();
+            ImageItems.Clear();
+            try
+            {
+                var backup = Path.Combine(AppSettings.DataDir,
+                    $"history.unreadable-{DateTime.Now:yyyyMMdd-HHmmss}.json");
+                File.Copy(HistoryPath, backup, false);
+                LoadFailureBackup = backup;
+            }
+            catch (Exception copyEx)
+            {
+                ErrorLog.Write("Could not back up unreadable history.json", copyEx);
+                LoadFailureBackup = HistoryPath;
+                _saveBlocked = true;   // no backup exists, so the original must not be replaced
+            }
+            return;
+        }
         PruneOrphanFiles();
     }
+
+    private bool _saveBlocked;
 
     public void QueueSave()
     {
@@ -96,15 +127,37 @@ public class HistoryStore
 
     private void Write(Payload payload)
     {
+        if (_saveBlocked) return;
         _saveGate.Wait();
         try
         {
             Directory.CreateDirectory(AppSettings.DataDir);
             var tmp = HistoryPath + ".tmp";
-            File.WriteAllText(tmp, JsonSerializer.Serialize(payload, Json));
-            File.Move(tmp, HistoryPath, true);
+            var json = JsonSerializer.Serialize(payload, Json);
+
+            // Antivirus and sync tools briefly lock freshly written files; retry rather than
+            // silently dropping the save.
+            for (int attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
+                    using (var writer = new StreamWriter(fs))
+                    {
+                        writer.Write(json);
+                        writer.Flush();
+                        fs.Flush(flushToDisk: true);   // survive a power cut, not just a crash
+                    }
+                    File.Move(tmp, HistoryPath, true);
+                    break;
+                }
+                catch (IOException) when (attempt < 5)
+                {
+                    Thread.Sleep(150 * attempt);
+                }
+            }
         }
-        catch { }
+        catch (Exception ex) { ErrorLog.Write("Saving history failed", ex); }
         finally { _saveGate.Release(); }
     }
 
@@ -140,6 +193,29 @@ public class HistoryStore
         Trim(TextItems, _settings.MaxTextItems);
         QueueSave();
         return item;
+    }
+
+    /// <summary>Floats clips that were pasted or copied from the window back to the top, as
+    /// copying them again would: they are on the clipboard now, so they belong with the most
+    /// recent copies. Each takes the moment it was used as its time. Pinned clips keep their
+    /// place in the pinned group.</summary>
+    public void Promote(IEnumerable<ClipItem> items)
+    {
+        bool moved = false;
+        // Oldest use first, so the most recent one ends up on top.
+        foreach (var item in items.Distinct().Where(i => !i.Pinned).OrderBy(i => i.LastUsedUtc))
+        {
+            var list = item.Kind == ClipKind.Text ? TextItems : ImageItems;
+            int idx = list.IndexOf(item);
+            if (idx < 0) continue;   // deleted since
+            item.CreatedUtc = item.LastUsedUtc;
+            item.RefreshAll();
+            if (idx > 0) list.Move(idx, 0);
+            moved = true;
+        }
+        if (!moved) return;
+        Resorted?.Invoke();
+        QueueSave();
     }
 
     // ------------------------------------------------------------------ image
