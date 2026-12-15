@@ -1,0 +1,4 @@
+# cmd.exe can miss goto labels in a batch file with LF line endings.
+*.cmd text eol=crlf
+# Shell scripts run from WSL or Linux.
+*.sh text eol=lf

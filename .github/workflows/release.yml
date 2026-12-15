@@ -1,0 +1,202 @@
+# Builds ClipTray-Setup.exe on a GitHub-hosted runner, has SignPath sign ClipTray.exe and then the
+# installer once the repository is set up for that (see docs/RELEASING.md), and publishes the
+# GitHub release for a pushed v* tag. Run it by hand (Actions > Release > Run workflow) to build and
+# check the installer without publishing or signing anything.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      # Only for tags, and only once the repository variable SIGNPATH_ORGANIZATION_ID and the secret
+      # SIGNPATH_API_TOKEN exist. Each signing request waits for a manual approval in SignPath.
+      SIGN: ${{ github.ref_type == 'tag' && vars.SIGNPATH_ORGANIZATION_ID != '' }}
+    outputs:
+      signed: ${{ steps.pick.outputs.signed }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 9.0.x
+
+      - name: Version
+        id: version
+        shell: pwsh
+        run: |
+          $version = (Select-Xml -Path ClipTray.csproj -XPath '/Project/PropertyGroup/Version').Node.InnerText
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "ClipTray.csproj has no plain x.y.z <Version>: '$version'" }
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$version") { throw "tag $env:GITHUB_REF_NAME does not match version $version in ClipTray.csproj" }
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - name: Publish
+        shell: cmd
+        run: installer\build-installer.cmd publish
+
+      # The same product name and versions .github/signpath/app.xml asks SignPath to check.
+      - name: Check the app
+        shell: pwsh
+        run: |
+          $version = '${{ steps.version.outputs.version }}'
+          foreach ($file in 'bin\publish\ClipTray.exe', 'bin\publish\ClipTray.dll') {
+            $info = (Get-Item $file).VersionInfo
+            if ($info.ProductName -ne 'ClipTray' -or $info.ProductVersion -ne $version -or $info.FileVersion -ne "$version.0") {
+              throw "$file is '$($info.ProductName)' $($info.ProductVersion), file version $($info.FileVersion); expected 'ClipTray' $version, $version.0"
+            }
+          }
+          New-Item -ItemType Directory unsigned-app | Out-Null
+          Copy-Item bin\publish\ClipTray.exe, bin\publish\ClipTray.dll unsigned-app\
+
+      - name: Upload ClipTray.exe for signing
+        id: upload-app
+        if: env.SIGN == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: ClipTray-app-unsigned
+          path: unsigned-app/
+          if-no-files-found: error
+
+      - name: Sign ClipTray.exe with SignPath
+        if: env.SIGN == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'cliptray' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG || 'release-signing' }}
+          artifact-configuration-slug: app
+          github-artifact-id: ${{ steps.upload-app.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 14400
+          output-artifact-directory: signed-app
+          parameters: |
+            version: "${{ steps.version.outputs.version }}"
+
+      - name: Put the signed files into the build
+        if: env.SIGN == 'true'
+        shell: pwsh
+        run: |
+          foreach ($name in 'ClipTray.exe', 'ClipTray.dll') {
+            $signature = Get-AuthenticodeSignature "signed-app\$name"
+            if ($signature.Status -ne 'Valid') { throw "signed ${name}: $($signature.Status) $($signature.StatusMessage)" }
+            Copy-Item "signed-app\$name" bin\publish\ -Force
+          }
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw "choco install innosetup failed: $LASTEXITCODE" }
+          }
+
+      - name: Build the installer
+        shell: cmd
+        run: installer\build-installer.cmd package
+
+      # Inno Setup pads Setup's version strings with spaces, hence the Trim().
+      - name: Check the installer
+        shell: pwsh
+        run: |
+          $version = '${{ steps.version.outputs.version }}'
+          $info = (Get-Item dist\ClipTray-Setup.exe).VersionInfo
+          if ($info.ProductName.Trim() -ne 'ClipTray' -or $info.ProductVersion.Trim() -ne $version -or $info.FileVersion.Trim() -ne "$version.0") {
+            throw "ClipTray-Setup.exe is '$($info.ProductName.Trim())' $($info.ProductVersion.Trim()), file version $($info.FileVersion.Trim()); expected 'ClipTray' $version, $version.0"
+          }
+          New-Item -ItemType Directory unsigned | Out-Null
+          Copy-Item dist\ClipTray-Setup.exe unsigned\
+
+      - name: Upload the unsigned installer
+        id: upload-unsigned
+        uses: actions/upload-artifact@v7
+        with:
+          name: ClipTray-Setup-unsigned
+          path: unsigned/ClipTray-Setup.exe
+          if-no-files-found: error
+
+      - name: Sign the installer with SignPath
+        if: env.SIGN == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'cliptray' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG || 'release-signing' }}
+          artifact-configuration-slug: installer
+          github-artifact-id: ${{ steps.upload-unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 14400
+          output-artifact-directory: signed
+
+      - name: Pick the installer to publish
+        id: pick
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory release | Out-Null
+          if (Test-Path signed\ClipTray-Setup.exe) {
+            $signature = Get-AuthenticodeSignature signed\ClipTray-Setup.exe
+            if ($signature.Status -ne 'Valid') { throw "signed ClipTray-Setup.exe: $($signature.Status) $($signature.StatusMessage)" }
+            Copy-Item signed\ClipTray-Setup.exe release\
+            "signed=true" >> $env:GITHUB_OUTPUT
+          } else {
+            Copy-Item unsigned\ClipTray-Setup.exe release\
+            "signed=false" >> $env:GITHUB_OUTPUT
+          }
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ClipTray-Setup
+          path: release/ClipTray-Setup.exe
+          if-no-files-found: error
+
+  release:
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: ClipTray-Setup
+          path: release
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          SIGNED: ${{ needs.build.outputs.signed }}
+        run: |
+          previous=$(git describe --tags --abbrev=0 --match 'v*' "$TAG^" 2>/dev/null || true)
+          {
+            echo "Download **ClipTray-Setup.exe** and run it. Setup asks for administrator rights because ClipTray runs elevated; the README explains why."
+            echo
+            if [ "$SIGNED" != true ]; then
+              echo "Windows may say it protected your PC, because the file is not code-signed yet: choose More info, then Run anyway."
+              echo
+            fi
+            echo "Everything ClipTray needs is included, so there is no .NET runtime to install."
+            echo
+            echo "[Code signing policy](https://github.com/${{ github.repository }}#code-signing-policy)"
+            echo
+            if [ -n "$previous" ]; then
+              echo "## Changes since $previous"
+              echo
+              git log --no-merges --format='- %s' "$previous..$TAG" | grep -v '^- Release v' || echo "- Rebuilt"
+            else
+              echo "First release."
+            fi
+          } > notes.md
+          gh release create "$TAG" release/ClipTray-Setup.exe --title "ClipTray ${TAG#v}" --notes-file notes.md --verify-tag

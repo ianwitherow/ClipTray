@@ -1,10 +1,39 @@
 # ClipTray
 
+[![CodeQL](https://github.com/ianwitherow/ClipTray/actions/workflows/github-code-scanning/codeql/badge.svg)](https://github.com/ianwitherow/ClipTray/actions/workflows/github-code-scanning/codeql)
+[![Latest release](https://img.shields.io/github/v/release/ianwitherow/ClipTray)](https://github.com/ianwitherow/ClipTray/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
 A tray-resident clipboard manager for Windows 11 / 10, written in C# (WPF, .NET 9).
 
 Double-click the tray icon - or hit the global shortcut - and a small frameless window
 appears at your pointer with everything you have copied. Pick a clip, and it goes straight
 back into the app you were working in.
+
+<p align="center">
+  <img src="docs/media/text-compact.png" width="400" alt="ClipTray's compact list: one line per clip with the app it came from, notes, a pinned clip at the top and a date column">
+  <img src="docs/media/text-detailed.png" width="400" alt="ClipTray's detailed list: two lines per clip with the source app, how long ago, and a LINK, COLOR, CODE or PATH chip">
+</p>
+
+## Install
+
+Download **ClipTray-Setup.exe** from the
+[latest release](https://github.com/ianwitherow/ClipTray/releases/latest) and run it. It works on
+Windows 10 (1809 or later) and Windows 11, and carries its own copy of .NET, so there is no
+runtime to install.
+
+- Setup asks for administrator rights, because ClipTray runs elevated (see
+  [Working with apps that run as administrator](#working-with-apps-that-run-as-administrator)).
+- Until releases are code-signed, Windows may say it protected your PC: choose **More info**,
+  then **Run anyway**.
+- You get a normal wizard, a choice of install folder (default `C:\Program Files\ClipTray`), and
+  two tick boxes on the last page - *Start ClipTray when I sign in to Windows* and *Run ClipTray
+  now*, both ticked by default.
+- The startup task is registered for whoever is signed in to the UAC prompt, so if an
+  administrator installs it *for* someone else, that person should flip **Start with Windows**
+  in Settings once.
+- Uninstalling removes the startup task and closes the running copy; it leaves clipboard
+  history alone.
 
 ## What it does
 
@@ -28,6 +57,10 @@ back into the app you were working in.
 - **Two densities** - a compact one line per clip with a date column (the default), or the roomy
   view (two lines, source app, type chip). Toggle from the title bar, `Ctrl+D`, or Settings;
   each tab remembers its own density.
+
+<p align="center">
+  <img src="docs/media/images.png" width="400" alt="The Images tab: a grid of thumbnails, each with when it was copied, its size in pixels and its file size, and a pinned image with a note">
+</p>
 
 ## Working with apps that run as administrator
 
@@ -73,6 +106,10 @@ selected instead.
 
 ## Settings
 
+<p align="center">
+  <img src="docs/media/settings.png" width="400" alt="The settings panel: the global shortcut, start with Windows, and switches for the list density, hiding on focus loss, keeping the window open, opening near the pointer, capturing images and trimming whitespace">
+</p>
+
 Global hotkey · start with Windows · compact list · hide when it loses focus (off by default) ·
 keep the window open after pasting · open near the
 pointer (or remember its last position) · capture images · trim whitespace · paste with
@@ -87,13 +124,28 @@ The tray menu adds **Pause capture** for when you would rather nothing was recor
 
 ## Privacy
 
+ClipTray never connects to the internet: no telemetry, no update check, no sync. What you copy
+stays on your PC.
+
+- History lives in `%LocalAppData%\ClipTray` (`settings.json`, `history.json`, `images\`,
+  `thumbs\`).
 - Clipboard entries marked by the source app as "do not record" (the formats password managers
   set, e.g. `ExcludeClipboardContentFromMonitorProcessing`) are ignored.
 - `keepass`, `keepassxc`, `1password`, `bitwarden`, `dashlane`, `lastpass` and `protonpass` are
   excluded by default; edit the list in Settings.
-- Nothing leaves the machine. History lives in
-  `%LocalAppData%\ClipTray` (`settings.json`, `history.json`, `images\`, `thumbs\`).
 - Set `CLIPTRAY_DATA` to a folder to run portable, or to keep a test run away from real history.
+
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by
+[SignPath Foundation](https://signpath.org).
+
+- Committers and reviewers: [the repository owner](https://github.com/ianwitherow)
+- Approvers: [the repository owner](https://github.com/ianwitherow)
+
+Only releases built from this repository by the
+[Release workflow](.github/workflows/release.yml) are signed. Signing starts once SignPath
+accepts the project; until then, releases are unsigned.
 
 ## Storage and speed
 
@@ -119,35 +171,15 @@ So `he` against 5,000 clips is about a millisecond of work, and the list only ev
 dozen or so rows you can see. Keystrokes are coalesced over 60 ms, saves never run on the UI
 thread, and the row text each clip displays is computed once and cached.
 
-## Sharing it with other people
-
-`installer\build-installer.cmd` produces a single self-contained installer in `dist\`
-(about 47 MB - it carries its own copy of .NET, so nobody needs to install a runtime):
-
-```
-installer\build-installer.cmd
-```
-
-It needs Inno Setup 6 for the final step: `winget install JRSoftware.InnoSetup`.
-
-What your teammates get: one `ClipTray-Setup-1.0.0.exe`, a normal wizard, a choice of install
-folder (default `C:\Program Files\ClipTray`), and two tick boxes on the last page - *Start
-ClipTray when I sign in to Windows* and *Run ClipTray now*, both ticked by default. Uninstalling
-removes the startup task and closes the running copy; it leaves clipboard history alone.
-
-Setup runs elevated because ClipTray does. One caveat: it registers the startup task for whoever
-is signed in to the UAC prompt, so if an administrator installs it *for* someone else, that
-person should flip **Start with Windows** in Settings once. Bump `AppVersion` in
-`installer\ClipTray.iss` alongside `<Version>` in the csproj when you cut a new build.
-
-## Build
+## Building
 
 ```
 dotnet build -c Release
 dotnet run
 ```
 
-Output: `bin\Release\net9.0-windows\ClipTray.exe`. Requires the .NET 9 desktop runtime.
+Output: `bin\Release\net9.0-windows\ClipTray.exe`. Requires the .NET 9 SDK to build and the .NET 9
+desktop runtime to run.
 
 Because of the manifest, launching the exe directly shows a UAC prompt on an admin account.
 For a quick debug run without elevation, build with the alternate manifest:
@@ -155,6 +187,10 @@ For a quick debug run without elevation, build with the alternate manifest:
 ```
 dotnet build -p:ApplicationManifest=app.asinvoker.manifest -o bin\Debug\NoElevation
 ```
+
+`installer\build-installer.cmd` builds the installer, `dist\ClipTray-Setup.exe`; it needs Inno
+Setup 6 (`winget install JRSoftware.InnoSetup`). Cutting releases and code signing are covered in
+[docs/RELEASING.md](docs/RELEASING.md).
 
 ## Command line
 
@@ -187,6 +223,11 @@ Views/SettingsPanel      the settings screen
 Themes/Dark.xaml         the whole look: colours, controls, list rows
 installer/ClipTray.iss   Inno Setup script
 installer/build-installer.cmd
+tools/release.sh         bumps the version, tags and pushes a release
+.github/workflows/       the Release workflow
+.github/signpath/        SignPath artifact configurations
+docs/RELEASING.md        releases, going public, code signing setup
+docs/media/              README screenshots (sample data)
 ```
 
 ## Notes and limits
@@ -196,3 +237,7 @@ installer/build-installer.cmd
 - Text is stored as plain text, so pasting never drags along someone else's fonts or colours.
 - Repeating a copy floats the existing entry back to the top instead of duplicating it.
 - Images are kept as PNG on disk; deleting a clip deletes its files once it drops out of undo.
+
+## License
+
+[MIT](LICENSE)

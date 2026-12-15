@@ -10,8 +10,15 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AssemblyName>ClipTray</AssemblyName>
     <RootNamespace>ClipTray</RootNamespace>
+    <!-- The only place the version lives: the installer reads it back from the built exe, and
+         tools/release.sh changes it here. -->
     <Version>1.1.0</Version>
     <Product>ClipTray</Product>
+    <Company>ClipTray</Company>
+    <Copyright>Copyright (c) 2026 ClipTray contributors</Copyright>
+    <!-- Keep ProductVersion a plain x.y.z. The SDK would otherwise append "+<commit sha>", and
+         the SignPath artifact configurations in .github/signpath check it. -->
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>

@@ -2,9 +2,18 @@
 ; Requires Inno Setup 6 (winget install JRSoftware.InnoSetup)
 
 #define AppName "ClipTray"
-#define AppVersion "1.1.0"
-#define AppPublisher "Ian Witherow"
 #define AppExe "ClipTray.exe"
+#define AppPublisher "ClipTray contributors"
+#define AppCopyright "Copyright (c) 2026 ClipTray contributors"
+#define AppUrl "https://github.com/ianwitherow/ClipTray"
+
+; The version comes from the published exe, so <Version> in ClipTray.csproj is the only place
+; it is set. Publish first (build-installer.cmd does).
+#define PublishedExe AddBackslash(SourcePath) + "..\bin\publish\" + AppExe
+#define AppVersion GetStringFileInfo(PublishedExe, "ProductVersion")
+#if AppVersion == ""
+  #error bin\publish\ClipTray.exe is missing or has no version: run installer\build-installer.cmd
+#endif
 
 [Setup]
 ; Keep this GUID stable forever: it is how Windows recognises upgrades of the same app.
@@ -13,14 +22,27 @@ AppName={#AppName}
 AppVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion}
 AppPublisher={#AppPublisher}
-VersionInfoVersion={#AppVersion}
+AppPublisherURL={#AppUrl}
+AppSupportURL={#AppUrl}/issues
+AppUpdatesURL={#AppUrl}/releases
+AppCopyright={#AppCopyright}
+; Setup's own file metadata. .github/signpath/installer.xml checks the product name and versions.
+VersionInfoVersion={#AppVersion}.0
+VersionInfoTextVersion={#AppVersion}.0
+VersionInfoProductName={#AppName}
+VersionInfoProductVersion={#AppVersion}.0
+VersionInfoProductTextVersion={#AppVersion}
+VersionInfoCompany={#AppName}
+VersionInfoDescription={#AppName} Setup
+VersionInfoCopyright={#AppCopyright}
 DefaultDirName={autopf}\{#AppName}
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
 UninstallDisplayIcon={app}\{#AppExe}
 UninstallDisplayName={#AppName}
 OutputDir=..\dist
-OutputBaseFilename=ClipTray-Setup-{#AppVersion}
+; No version in the name, so .../releases/latest/download/ClipTray-Setup.exe always works.
+OutputBaseFilename=ClipTray-Setup
 SetupIconFile=..\Assets\app.ico
 Compression=lzma2/max
 SolidCompression=yes

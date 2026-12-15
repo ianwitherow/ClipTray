@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SignPath artifact configuration "app": ClipTray.exe and ClipTray.dll from the published build,
+     signed before they go into the installer. Paste it into the SignPath project with the slug
+     "app" (see docs/RELEASING.md). The release workflow checks the same names and versions before
+     it submits anything. The root is <zip-file> because the GitHub action uploads a zip. -->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+  <zip-file>
+    <pe-file path="ClipTray.exe" product-name="ClipTray" product-version="${version}" file-version="${version}.0">
+      <authenticode-sign />
+    </pe-file>
+    <pe-file path="ClipTray.dll" product-name="ClipTray" product-version="${version}" file-version="${version}.0">
+      <authenticode-sign />
+    </pe-file>
+  </zip-file>
+</artifact-configuration>
