@@ -72,10 +72,12 @@
         <!-- ===================== text row: compact ========================= -->
         <DataTemplate x:Key="TextRowCompact" DataType="{x:Type models:ClipItem}">
             <Grid Margin="8,5,10,5" ToolTip="{Binding Tooltip}">
+                <!-- The text has the star column so it trims with an ellipsis. In an Auto column
+                     it measures at full length and pushes the note and date out of the row. -->
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
@@ -94,15 +96,16 @@
                            Foreground="{StaticResource Text1}" TextWrapping="NoWrap"
                            TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
 
-                <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="8,0,0,0" MaxWidth="130"
-                            VerticalAlignment="Center"
-                            Visibility="{Binding Note, Converter={StaticResource NullToCollapsed}}">
-                    <TextBlock Text="&#xE8EC;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                <!-- A DockPanel, not a StackPanel, so a long note gets the ellipsis. -->
+                <DockPanel Grid.Column="2" Margin="8,0,0,0" MaxWidth="130"
+                           VerticalAlignment="Center"
+                           Visibility="{Binding Note, Converter={StaticResource NullToCollapsed}}">
+                    <TextBlock DockPanel.Dock="Left" Text="&#xE8EC;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
                                FontSize="9" Margin="0,0,4,0" VerticalAlignment="Center"
                                Foreground="{DynamicResource Accent}" Opacity="0.85" />
                     <TextBlock Text="{Binding Note}" FontSize="10.5" VerticalAlignment="Center"
                                Foreground="{DynamicResource Accent}" TextTrimming="CharacterEllipsis" />
-                </StackPanel>
+                </DockPanel>
 
                 <TextBlock Grid.Column="3" Text="&#xE718;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
                            FontSize="9.5" Margin="7,0,0,0" VerticalAlignment="Center"
@@ -341,11 +344,13 @@
             </Border>
 
             <!-- ============================ settings ========================= -->
-            <views:SettingsPanel x:Name="Settings" Grid.Row="0" Grid.RowSpan="4" Visibility="Collapsed" />
+            <!-- ZIndex 3 and up: these overlays must cover DensityButton (ZIndex 2). -->
+            <views:SettingsPanel x:Name="Settings" Grid.Row="0" Grid.RowSpan="4" Visibility="Collapsed"
+                                 Panel.ZIndex="3" />
 
             <!-- =========================== note editor ======================= -->
             <Border x:Name="NoteOverlay" Grid.Row="0" Grid.RowSpan="4" CornerRadius="9"
-                    Background="#66000000" Visibility="Collapsed"
+                    Background="#66000000" Visibility="Collapsed" Panel.ZIndex="4"
                     MouseLeftButtonDown="NoteOverlay_MouseDown">
                 <Border MouseLeftButtonDown="NoteCard_MouseDown"
                         Background="#F81D1D24" CornerRadius="9" Width="330"
