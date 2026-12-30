@@ -103,7 +103,8 @@ internal static class Native
     [DllImport("user32.dll")] public static extern IntPtr SetWindowLongPtr(IntPtr hwnd, int index, IntPtr value);
 
     public const uint MONITOR_DEFAULTTONEAREST = 2;
-    public const uint SWP_NOZORDER = 0x0004, SWP_NOACTIVATE = 0x0010, SWP_NOSIZE = 0x0001;
+    public const uint SWP_NOZORDER = 0x0004, SWP_NOACTIVATE = 0x0010, SWP_NOSIZE = 0x0001, SWP_SHOWWINDOW = 0x0040;
+    public const int WM_WINDOWPOSCHANGED = 0x0047;
     public const int GWL_EXSTYLE = -20;
     public const int WS_EX_TOOLWINDOW = 0x00000080;
 

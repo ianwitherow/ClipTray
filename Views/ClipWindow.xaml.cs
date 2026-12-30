@@ -34,6 +34,11 @@ public partial class ClipWindow : Window
     private readonly List<ClipItem> _usedSinceShown = new();
     private readonly DispatcherTimer _clockTimer;
     private readonly DispatcherTimer _searchDebounce;
+    // Show diagnostics, see CheckShow.
+    private bool _showing;
+    private Native.RECT _placedAt;
+    private int _framesSinceShow;
+    private DispatcherTimer? _showCheck;
 
     public ICollectionView TextView { get; }
     public ICollectionView ImageView { get; }
@@ -118,6 +123,7 @@ public partial class ClipWindow : Window
 
         Native.HideFromAltTab(hwnd);
         ApplyCaptureProtection();
+        HwndSource.FromHwnd(hwnd)?.AddHook(WatchForStrayShow);
 
         if (!Native.TryEnableAcrylic(hwnd))
         {
@@ -203,10 +209,16 @@ public partial class ClipWindow : Window
         // clipboard highlighted, whatever tab was last open.
         Tabs.SelectedIndex = 0;
 
-        PositionWindow();
-        Opacity = 0;
-        Show();
-        Activate();
+        if (WindowState != WindowState.Normal) WindowState = WindowState.Normal;
+        _showing = true;
+        try
+        {
+            PositionWindow();
+            Opacity = 0;
+            Show();
+            Activate();
+        }
+        finally { _showing = false; }
 
         SearchText.Focus();
         ImageList.SelectedIndex = -1;
@@ -222,6 +234,76 @@ public partial class ClipWindow : Window
         };
         BeginAnimation(OpacityProperty, fade);
         RootShift.BeginAnimation(TranslateTransform.YProperty, rise);
+        ScheduleShowCheck();
+    }
+
+    // ------------------------------------------------------- show diagnostics
+    //
+    // A few times, right after ClipTray restarted, the window has come up as an empty grey box
+    // at its default size (480x600): on screen, but with nothing drawn in it. It has not been
+    // reproduced on demand, so these two checks record what state the window was in when it
+    // happens, and put right the case that can be fixed from here.
+
+    /// <summary>Catches the window being made visible by anything other than ShowWindow. WPF
+    /// would not know it was showing, so it would never draw into it: a grey box. The stack
+    /// trace says who did it when it was us.</summary>
+    private IntPtr WatchForStrayShow(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg != Native.WM_WINDOWPOSCHANGED || _showing || IsVisible) return IntPtr.Zero;
+        uint flags = (uint)System.Runtime.InteropServices.Marshal.ReadInt32(lParam, IntPtr.Size * 2 + 16);
+        if ((flags & Native.SWP_SHOWWINDOW) == 0) return IntPtr.Zero;
+
+        Native.GetWindowRect(hwnd, out var r);
+        ErrorLog.Write($"Window made visible outside ShowWindow at ({r.Left},{r.Top}) {r.Right - r.Left}x{r.Bottom - r.Top}, " +
+                       $"foreground pid {ForegroundPid()}; showing it properly. Stack:{Environment.NewLine}{Environment.StackTrace}");
+        // Show it the normal way, so it is placed, sized and drawn.
+        Dispatcher.BeginInvoke(() => { if (!IsVisible) App.Cur.ShowWindow(); });
+        return IntPtr.Zero;
+    }
+
+    private static uint ForegroundPid()
+    {
+        Native.GetWindowThreadProcessId(Native.GetForegroundWindow(), out uint pid);
+        return pid;
+    }
+
+    /// <summary>Shortly after each show, logs the window's state if it is not what ShowWindow
+    /// set up: no frames rendered, minimised, a different size, or still faded out.</summary>
+    private void ScheduleShowCheck()
+    {
+        _framesSinceShow = 0;
+        CompositionTarget.Rendering -= CountFrame;
+        CompositionTarget.Rendering += CountFrame;
+        if (_showCheck is null)
+        {
+            _showCheck = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(800) };
+            _showCheck.Tick += (_, _) => CheckShow();
+        }
+        _showCheck.Stop();
+        _showCheck.Start();
+    }
+
+    private void CountFrame(object? sender, EventArgs e) => _framesSinceShow++;
+
+    private void CheckShow()
+    {
+        _showCheck?.Stop();
+        CompositionTarget.Rendering -= CountFrame;
+        if (!IsVisible) return;
+
+        var hwnd = new WindowInteropHelper(this).Handle;
+        Native.GetWindowRect(hwnd, out var r);
+        int w = r.Right - r.Left, h = r.Bottom - r.Top;
+        int pw = _placedAt.Right - _placedAt.Left, ph = _placedAt.Bottom - _placedAt.Top;
+        bool iconic = Native.IsIconic(hwnd), onScreen = Native.IsWindowVisible(hwnd);
+        // A size change is fine if the user is already dragging an edge.
+        bool sizeOk = (w == pw && h == ph) || Mouse.LeftButton == MouseButtonState.Pressed;
+        if (_framesSinceShow > 0 && !iconic && onScreen && sizeOk && Opacity > 0.99 && WindowState == WindowState.Normal)
+            return;
+
+        ErrorLog.Write($"Window show check: {_framesSinceShow} frames in 800 ms, at ({r.Left},{r.Top}) {w}x{h} " +
+                       $"(placed at ({_placedAt.Left},{_placedAt.Top}) {pw}x{ph}), iconic {iconic}, on screen {onScreen}, " +
+                       $"state {WindowState}, opacity {Opacity:0.00}, active {IsActive}, render tier {RenderCapability.Tier >> 16}");
     }
 
     /// <summary>Puts the window away. With <paramref name="returnFocus"/>, the app the user
@@ -296,6 +378,7 @@ public partial class ClipWindow : Window
         x = Math.Clamp(x, work.Left + 8, Math.Max(work.Left + 8, work.Right - w - 8));
         y = Math.Clamp(y, work.Top + 8, Math.Max(work.Top + 8, work.Bottom - h - 8));
 
+        _placedAt = new Native.RECT { Left = x, Top = y, Right = x + w, Bottom = y + h };
         Native.SetWindowPos(hwnd, IntPtr.Zero, x, y, w, h, Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
     }
 
@@ -305,6 +388,8 @@ public partial class ClipWindow : Window
         {
             var hwnd = new WindowInteropHelper(this).Handle;
             if (hwnd == IntPtr.Zero || !Native.GetWindowRect(hwnd, out var r)) return;
+            // Never remember a minimised window's placeholder rectangle (-32000, 160x28).
+            if (Native.IsIconic(hwnd) || r.Right - r.Left < 200 || r.Bottom - r.Top < 200) return;
             _settings.WindowLeftPx = r.Left;
             _settings.WindowTopPx = r.Top;
             _settings.WindowWidthPx = r.Right - r.Left;
