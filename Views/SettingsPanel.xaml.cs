@@ -14,6 +14,7 @@ public partial class SettingsPanel : UserControl
 {
     private AppSettings _settings = null!;
     private HistoryStore _history = null!;
+    private UpdateService _updates = null!;
     private bool _loading;
     private readonly List<Border> _swatches = new();
 
@@ -32,10 +33,12 @@ public partial class SettingsPanel : UserControl
         InitializeComponent();
     }
 
-    public void Initialize(AppSettings settings, HistoryStore history)
+    public void Initialize(AppSettings settings, HistoryStore history, UpdateService updates)
     {
         _settings = settings;
         _history = history;
+        _updates = updates;
+        _updates.Changed += RefreshUpdate;
 
         HotkeyPicker.HotkeyChanged += (_, _) =>
         {
@@ -71,6 +74,8 @@ public partial class SettingsPanel : UserControl
         TrimSwitch.IsChecked = settings.TrimWhitespace;
         ShiftInsertSwitch.IsChecked = settings.UseShiftInsert;
         HideFromCaptureSwitch.IsChecked = settings.HideFromCapture;
+        CheckUpdatesSwitch.IsChecked = settings.CheckForUpdates;
+        RefreshUpdate();
 
         TextLimitSlider.Value = settings.MaxTextItems;
         ImageLimitSlider.Value = settings.MaxImageItems;
@@ -197,9 +202,27 @@ public partial class SettingsPanel : UserControl
         _settings.UseShiftInsert = ShiftInsertSwitch.IsChecked == true;
         bool captureChanged = _settings.HideFromCapture != (HideFromCaptureSwitch.IsChecked == true);
         _settings.HideFromCapture = HideFromCaptureSwitch.IsChecked == true;
+        _settings.CheckForUpdates = CheckUpdatesSwitch.IsChecked == true;
         _settings.Save();
         if (compactChanged) DensityChanged?.Invoke();
         if (captureChanged) CaptureProtectionChanged?.Invoke();
+    }
+
+    /// <summary>The status line and its one button: check, install, or (for a copy the
+    /// installer did not put there, such as a dev build) open the release page.</summary>
+    public void RefreshUpdate()
+    {
+        UpdateStatus.Text = _updates.Status;
+        UpdateButton.IsEnabled = !_updates.Busy;
+        UpdateButton.Content = _updates.Available is { } update
+            ? UpdateService.CanInstall(update) ? $"Install {update.Display}" : "Release page"
+            : "Check now";
+    }
+
+    private void UpdateButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_updates.Available != null) _ = _updates.InstallAsync();
+        else _ = _updates.CheckAsync(userAsked: true);
     }
 
     private void TextLimit_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)

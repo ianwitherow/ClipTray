@@ -73,16 +73,22 @@ Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
 
 [Run]
-; Both of these appear as tick boxes on the last page of the wizard.
+; The first two appear as tick boxes on the last page of the wizard.
 ; runascurrentuser matters: Inno runs [Run] entries as the *unelevated* original user by
 ; default, and ClipTray's manifest asks for admin - CreateProcess then fails with code 740.
 ; It also means the startup task can actually be registered.
+; Silent installs carry out postinstall entries too, so an update skips the first: it must leave
+; autostart as the user set it.
 Filename: "{app}\{#AppExe}"; Parameters: "--enable-autostart"; \
     Description: "Start {#AppName} when I sign in to Windows"; \
-    Flags: postinstall waituntilterminated runascurrentuser
+    Flags: postinstall waituntilterminated runascurrentuser; Check: not IsUpdate
 Filename: "{app}\{#AppExe}"; \
     Description: "Run {#AppName} now"; \
     Flags: postinstall nowait skipifsilent runascurrentuser
+; ClipTray's own updater: start it again as soon as the files are in place, which also lets
+; Setup's progress window close straight away.
+Filename: "{app}\{#AppExe}"; Parameters: "--updated"; \
+    Flags: nowait runascurrentuser; Check: IsUpdate
 
 [UninstallRun]
 Filename: "{app}\{#AppExe}"; Parameters: "--disable-autostart"; RunOnceId: "ClearAutostart"; \
@@ -94,6 +100,17 @@ Filename: "{app}\{#AppExe}"; Parameters: "--quit"; RunOnceId: "QuitApp"; \
 const
   UninstallKey =
     'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4C0B2A4E-8E2D-4C64-9C2E-3F5B1D9A7E11}_is1';
+
+{ ClipTray's updater runs Setup as "/SILENT /SUPPRESSMSGBOXES /NORESTART /UPDATE". }
+function IsUpdate(): Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  for I := 1 to ParamCount do
+    if CompareText(ParamStr(I), '/UPDATE') = 0 then
+      Result := True;
+end;
 
 { A previous install whose folder has since been deleted or moved leaves a dead entry in
   Apps & Features, and would also make the wizard offer a folder that no longer exists.
@@ -158,7 +175,7 @@ procedure CurStepChanged(CurStep: TSetupStep);
 var
   ResultCode: Integer;
 begin
-  if (CurStep = ssPostInstall) and WizardSilent() then
+  if (CurStep = ssPostInstall) and WizardSilent() and not IsUpdate() then
   begin
     if Exec(ExpandConstant('{app}\{#AppExe}'), '--enable-autostart', '', SW_HIDE,
             ewWaitUntilTerminated, ResultCode) then

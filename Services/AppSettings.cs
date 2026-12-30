@@ -25,6 +25,14 @@ public class AppSettings
     /// and screenshots. On by default: a clipboard history is the last thing to flash up in
     /// a meeting.</summary>
     public bool HideFromCapture { get; set; } = true;
+    /// <summary>Ask GitHub once a day whether a newer release is out.</summary>
+    public bool CheckForUpdates { get; set; } = true;
+    public DateTime? LastUpdateCheckUtc { get; set; }
+    /// <summary>Newest version a "new version available" notification was shown for, so each
+    /// release is announced once.</summary>
+    public string? NotifiedUpdateVersion { get; set; }
+    /// <summary>Set just before Setup starts an update; the next start reports how it went.</summary>
+    public string? PendingUpdateVersion { get; set; }
     /// <summary>One-line rows with a date column, instead of the roomy two-line rows.
     /// Kept under the old "CompactList" JSON name so existing settings files carry over.</summary>
     [JsonPropertyName("CompactList")]

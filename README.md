@@ -34,6 +34,11 @@ runtime to install.
   in Settings once.
 - Uninstalling removes the startup task and closes the running copy; it leaves clipboard
   history alone.
+- **Updates install themselves.** Once a day ClipTray checks for a new release and offers it in a
+  notification, the tray menu and Settings. One click downloads it, checks it against the
+  release's SHA-256 checksum and installs it: a progress window appears for a few seconds, then
+  ClipTray starts again with your history. A copy you didn't install with Setup (a build from
+  source, say) links to the release page instead.
 
 ## What it does
 
@@ -124,8 +129,12 @@ The tray menu adds **Pause capture** for when you would rather nothing was recor
 
 ## Privacy
 
-ClipTray never connects to the internet: no telemetry, no update check, no sync. What you copy
-stays on your PC.
+What you copy stays on your PC: no telemetry, no sync, no account.
+
+- The only thing ClipTray fetches on its own is the latest release information from GitHub
+  (`api.github.com`), once a day, to tell you about updates. The request carries nothing but
+  ClipTray's version, and **Check for updates automatically** in Settings turns it off. An update
+  itself is downloaded only when you choose to install it.
 
 - History lives in `%LocalAppData%\ClipTray` (`settings.json`, `history.json`, `images\`,
   `thumbs\`).

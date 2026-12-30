@@ -39,7 +39,7 @@ public partial class ClipWindow : Window
     public ICollectionView ImageView { get; }
     public HistoryStore Store => _history;
 
-    public ClipWindow(AppSettings settings, HistoryStore history)
+    public ClipWindow(AppSettings settings, HistoryStore history, UpdateService updates)
     {
         _settings = settings;
         _history = history;
@@ -52,7 +52,7 @@ public partial class ClipWindow : Window
 
         _history.Resorted += () => Dispatcher.BeginInvoke(RefreshViews);
 
-        Settings.Initialize(_settings, _history);
+        Settings.Initialize(_settings, _history, updates);
         Settings.BackRequested += CloseSettings;
         Settings.StatusRequested += SetStatus;
         Settings.HotkeyChangeRequested += () => App.Cur.ApplyHotkey(showProblem: Settings.ShowHotkeyProblem);
@@ -403,6 +403,7 @@ public partial class ClipWindow : Window
         Settings.Opacity = 0;
         Settings.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(130)));
         Settings.ResetScroll();
+        Settings.RefreshUpdate();   // "last checked 2 h ago" goes stale while the window is hidden
         Settings.Focus();
         HintText.Text = "Esc goes back";
     }

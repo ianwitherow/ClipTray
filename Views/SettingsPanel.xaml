@@ -195,6 +195,34 @@
                                   Click="Switch_Changed" />
                     </Grid>
 
+                    <!-- ============================ updates ====================== -->
+                    <TextBlock Text="UPDATES" Style="{StaticResource SectionHeader}" />
+
+                    <Grid Margin="0,0,0,13">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Margin="0,0,14,0">
+                            <TextBlock Text="Check for updates automatically" Style="{StaticResource Label1}" />
+                            <TextBlock Text="Once a day ClipTray asks GitHub for the latest version. Nothing about you or your clipboard is sent."
+                                       Style="{StaticResource Label2}" Margin="0,2,0,0" />
+                        </StackPanel>
+                        <CheckBox x:Name="CheckUpdatesSwitch" Grid.Column="1" Style="{StaticResource ToggleSwitch}"
+                                  Click="Switch_Changed" />
+                    </Grid>
+
+                    <Grid Margin="0,0,0,13">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="UpdateStatus" Style="{StaticResource Label2}" Margin="0,0,14,0"
+                                   VerticalAlignment="Center" />
+                        <Button x:Name="UpdateButton" Grid.Column="1" Style="{StaticResource SoftButton}"
+                                VerticalAlignment="Center" Click="UpdateButton_Click" />
+                    </Grid>
+
                     <!-- ============================ accent ======================= -->
                     <TextBlock Text="ACCENT" Style="{StaticResource SectionHeader}" />
                     <StackPanel x:Name="AccentPanel" Orientation="Horizontal" Margin="0,2,0,0" />

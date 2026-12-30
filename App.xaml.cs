@@ -42,6 +42,10 @@ public partial class App : Application
     private WinForms.ToolStripMenuItem _openItem = null!;
     private WinForms.ToolStripMenuItem _pauseItem = null!;
     private WinForms.ToolStripMenuItem _startupItem = null!;
+    private WinForms.ToolStripMenuItem _updateItem = null!;
+    private WinForms.ToolStripItem _updateSeparator = null!;
+    private UpdateService _updates = null!;
+    private Action? _balloonClick;   // what clicking the balloon on screen does; null opens the window
 
     private Mutex? _mutex;
     private EventWaitHandle? _showSignal;
@@ -142,7 +146,8 @@ public partial class App : Application
         _messages.ClipboardUpdated += OnClipboardUpdated;
         _messages.HotkeyPressed += OnHotkeyPressed;
 
-        _window = new ClipWindow(_settings, _history) { Icon = WindowIcon };
+        _updates = new UpdateService(_settings);
+        _window = new ClipWindow(_settings, _history, _updates) { Icon = WindowIcon };
         HookSessionEnd();
 
         _heartbeat = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMinutes(1) };
@@ -163,25 +168,38 @@ public partial class App : Application
         _foregroundPoll.Start();
 
         SetupTray();
+        SetupUpdates();
         ApplyHotkey();
         Autostart.RefreshIfNeeded();
         _settings.StartWithWindows = Autostart.IsEnabled();
 
         if (afterCrash)
         {
-            _tray.ShowBalloonTip(10000, "ClipTray restarted after a crash",
+            ShowBalloon(10000, "ClipTray restarted after a crash",
                 $"Your history was kept. Details are in {ErrorLog.PathName}",
                 WinForms.ToolTipIcon.Warning);
         }
         else if (e.Args.Any(a => a.Equals(RestartedByWindowsFlag, StringComparison.OrdinalIgnoreCase)))
         {
-            _tray.ShowBalloonTip(10000, "ClipTray is back",
+            ShowBalloon(10000, "ClipTray is back",
                 "Windows closed it to install an update, then restarted it.",
                 WinForms.ToolTipIcon.Info);
         }
+        else if (_settings.PendingUpdateVersion is { } updatedTo)
+        {
+            // We exited for Setup, which started us again (or the watchdog did, if Setup failed).
+            _settings.PendingUpdateVersion = null;
+            _settings.Save();
+            bool done = updatedTo == UpdateService.CurrentDisplay;
+            if (!done) ErrorLog.Write($"Update to {updatedTo} did not finish; still running {UpdateService.CurrentDisplay}");
+            ShowBalloon(8000,
+                done ? $"ClipTray updated to {updatedTo}" : "The update didn't finish",
+                done ? "Your history and settings came along." : $"ClipTray {UpdateService.CurrentDisplay} is still installed. Try again from Settings.",
+                done ? WinForms.ToolTipIcon.Info : WinForms.ToolTipIcon.Warning);
+        }
         else if (previousEnd != null || watchdog)
         {
-            _tray.ShowBalloonTip(15000,
+            ShowBalloon(15000,
                 watchdog ? "ClipTray was restarted" : "ClipTray wasn't running",
                 $"{previousEnd ?? "It was not running."} Nothing was recorded while it was closed.",
                 WinForms.ToolTipIcon.Warning);
@@ -194,7 +212,7 @@ public partial class App : Application
             greeting.Tick += (_, _) =>
             {
                 greeting.Stop();
-                _tray.ShowBalloonTip(7000, "ClipTray is watching your clipboard",
+                ShowBalloon(7000, "ClipTray is watching your clipboard",
                     $"Press {_settings.HotkeyDisplay} anywhere, or double-click this icon.",
                     WinForms.ToolTipIcon.None);
             };
@@ -245,13 +263,25 @@ public partial class App : Application
             Text = "ClipTray"
         };
         _tray.DoubleClick += (_, _) => ToggleWindow();
-        _tray.BalloonTipClicked += (_, _) => ShowWindow();
+        _tray.BalloonTipClicked += (_, _) =>
+        {
+            var action = _balloonClick ?? ShowWindow;
+            _balloonClick = null;
+            action();
+        };
 
         var menu = TrayMenu.Create();
 
         _openItem = TrayMenu.Item("Open clipboard", (_, _) => ShowWindow(), bold: true);
         _pauseItem = TrayMenu.Item("Pause capture", (_, _) => TogglePause());
         _startupItem = TrayMenu.Item("Start with Windows", (_, _) => ToggleStartup());
+
+        // Hidden until an update turns up; see SetupUpdates.
+        _updateItem = TrayMenu.Item("Install update", (_, _) => _ = _updates.InstallAsync(), bold: true);
+        _updateSeparator = TrayMenu.Separator();
+        _updateItem.Visible = _updateSeparator.Visible = false;
+        menu.Items.Add(_updateItem);
+        menu.Items.Add(_updateSeparator);
 
         menu.Items.Add(_openItem);
         menu.Items.Add(TrayMenu.Item("Settings…", (_, _) => ShowSettings()));
@@ -269,9 +299,54 @@ public partial class App : Application
             _openItem.ShortcutKeyDisplayString = _settings.HotkeyDisplay;
             _pauseItem.Checked = _paused;
             _startupItem.Checked = Autostart.IsEnabled();
+            RefreshUpdateItem();
         };
 
         _tray.ContextMenuStrip = menu;
+    }
+
+    /// <summary>Shows a tray notification. <paramref name="onClick"/> replaces the usual
+    /// "open the window" when the user clicks it.</summary>
+    private void ShowBalloon(int timeoutMs, string title, string text, WinForms.ToolTipIcon icon, Action? onClick = null)
+    {
+        _balloonClick = onClick;
+        _tray.ShowBalloonTip(timeoutMs, title, text, icon);
+    }
+
+    // ---------------------------------------------------------------- updates
+
+    private void SetupUpdates()
+    {
+        UpdateService.CleanUpDownloads();
+
+        _updates.Changed += RefreshUpdateItem;
+        _updates.NewVersionFound += update =>
+        {
+            bool installs = UpdateService.CanInstall(update);
+            ShowBalloon(15000, $"ClipTray {update.Display} is available",
+                installs
+                    ? "Click to install it. ClipTray restarts by itself and keeps your history."
+                    : "Click to open the release page.",
+                WinForms.ToolTipIcon.Info,
+                onClick: () => _ = _updates.InstallAsync());
+        };
+        // Setup's own --quit would close us anyway; leaving first, as a deliberate exit, means
+        // the restarted copy does not report "ClipTray wasn't running".
+        _updates.InstallerStarted += update =>
+            ExitApp($"installing the update to ClipTray {update.Display}", userChose: true);
+
+        _updates.Start();
+    }
+
+    private void RefreshUpdateItem()
+    {
+        var update = _updates.Available;
+        _updateItem.Visible = _updateSeparator.Visible = update != null;
+        if (update is null) return;
+        _updateItem.Enabled = !_updates.Busy;
+        _updateItem.Text = _updates.Busy
+            ? _updates.Status
+            : UpdateService.CanInstall(update) ? $"Install ClipTray {update.Display}" : $"Get ClipTray {update.Display}…";
     }
 
     private static Drawing.Icon LoadTrayIcon()
@@ -394,7 +469,7 @@ public partial class App : Application
 
         showProblem?.Invoke(problem);
         if (!ok && showProblem is null)
-            _tray.ShowBalloonTip(6000, "Shortcut unavailable", problem!, WinForms.ToolTipIcon.Warning);
+            ShowBalloon(6000, "Shortcut unavailable", problem!, WinForms.ToolTipIcon.Warning);
     }
 
     private static string Truncate(string s, int max) => s.Length <= max ? s : s[..max];

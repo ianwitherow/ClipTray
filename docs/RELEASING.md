@@ -29,6 +29,13 @@ To build and check everything without publishing (do this before the first tag, 
 changing anything about the build), run it by hand: **Actions > Release > Run workflow** on
 `main`. The installer is attached to the run as an artifact. Manual runs never sign or publish.
 
+Installed copies pick the release up within a day: the update check reads GitHub's
+`releases/latest`, downloads the `ClipTray-Setup.exe` asset, checks it against the SHA-256
+digest GitHub lists for the asset and runs it with `/SILENT /SUPPRESSMSGBOXES /NORESTART /UPDATE`
+(see `Services/UpdateService.cs` and the `IsUpdate` parts of `installer/ClipTray.iss`). So the
+installer must keep that name, and a release meant for everyone must not be marked as a
+pre-release, which `releases/latest` skips.
+
 If a tagged run fails, fix the problem on `main`, delete the tag and release again:
 
 ```
@@ -73,8 +80,9 @@ certificate. What it asks for:
 - multi-factor sign-in on GitHub and on SignPath for everyone involved;
 - the "Code signing policy" section in the README (already there), linked from the releases
   (the workflow's release notes do that);
-- a privacy statement only if the app sends data somewhere the user did not ask for. ClipTray
-  sends nothing anywhere, and the README's Privacy section says so.
+- a privacy statement only if the app sends data somewhere the user did not ask for. The only
+  request ClipTray makes on its own is the daily update check to GitHub, and the README's
+  Privacy section says exactly that.
 
 Acceptance is a manual, discretionary decision, and small projects can be turned down.
 
