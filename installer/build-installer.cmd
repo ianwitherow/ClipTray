@@ -5,7 +5,7 @@ REM   build-installer.cmd           publish the app to bin\publish, then compile
 REM   build-installer.cmd publish   only publish the app
 REM   build-installer.cmd package   only compile the installer from what is in bin\publish
 REM
-REM The release workflow runs the two halves separately, to sign ClipTray.exe in between.
+REM The release workflow runs the two halves separately, checking the app in between.
 setlocal
 cd /d "%~dp0\.."
 

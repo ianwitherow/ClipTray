@@ -26,7 +26,7 @@ AppPublisherURL={#AppUrl}
 AppSupportURL={#AppUrl}/issues
 AppUpdatesURL={#AppUrl}/releases
 AppCopyright={#AppCopyright}
-; Setup's own file metadata. .github/signpath/installer.xml checks the product name and versions.
+; Setup's own file metadata. The Release workflow checks the product name and versions.
 VersionInfoVersion={#AppVersion}.0
 VersionInfoTextVersion={#AppVersion}.0
 VersionInfoProductName={#AppName}

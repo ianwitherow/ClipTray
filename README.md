@@ -24,8 +24,8 @@ runtime to install.
 
 - Setup asks for administrator rights, because ClipTray runs elevated (see
   [Working with apps that run as administrator](#working-with-apps-that-run-as-administrator)).
-- Until releases are code-signed, Windows may say it protected your PC: choose **More info**,
-  then **Run anyway**.
+- The installer is not code-signed, so Windows may say it protected your PC: choose
+  **More info**, then **Run anyway**.
 - You get a normal wizard, a choice of install folder (default `C:\Program Files\ClipTray`), and
   two tick boxes on the last page - *Start ClipTray when I sign in to Windows* and *Run ClipTray
   now*, both ticked by default.
@@ -148,18 +148,6 @@ What you copy stays on your PC: no telemetry, no sync, no account.
   screen sharing" in Settings to screenshot ClipTray itself.
 - Set `CLIPTRAY_DATA` to a folder to run portable, or to keep a test run away from real history.
 
-## Code signing policy
-
-Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by
-[SignPath Foundation](https://signpath.org).
-
-- Committers and reviewers: [the repository owner](https://github.com/ianwitherow)
-- Approvers: [the repository owner](https://github.com/ianwitherow)
-
-Only releases built from this repository by the
-[Release workflow](.github/workflows/release.yml) are signed. Signing starts once SignPath
-accepts the project; until then, releases are unsigned.
-
 ## Storage and speed
 
 One JSON file plus one PNG per image:
@@ -202,7 +190,7 @@ dotnet build -p:ApplicationManifest=app.asinvoker.manifest -o bin\Debug\NoElevat
 ```
 
 `installer\build-installer.cmd` builds the installer, `dist\ClipTray-Setup.exe`; it needs Inno
-Setup 6 (`winget install JRSoftware.InnoSetup`). Cutting releases and code signing are covered in
+Setup 6 (`winget install JRSoftware.InnoSetup`). Cutting releases is covered in
 [docs/RELEASING.md](docs/RELEASING.md).
 
 ## Command line
@@ -238,8 +226,7 @@ installer/ClipTray.iss   Inno Setup script
 installer/build-installer.cmd
 tools/release.sh         bumps the version, tags and pushes a release
 .github/workflows/       the Release workflow
-.github/signpath/        SignPath artifact configurations
-docs/RELEASING.md        releases, going public, code signing setup
+docs/RELEASING.md        releases, going public
 docs/media/              README screenshots (sample data)
 ```
 
