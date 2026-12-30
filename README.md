@@ -103,8 +103,9 @@ administrator rights from ClipTray.
 
 The window is dragged by its title strip and resized from any edge. By default it stays on top
 until you dismiss it (Esc, the close button, or picking a clip); turn on *Hide when it loses
-focus* in Settings if you would rather it got out of the way on its own - the pin button in the
-title bar then suspends that per-session. It always opens on the Text tab
+focus* in Settings if you would rather it got out of the way on its own. The pin button in the
+title bar keeps it up until you unpin it or close it: picking a clip pastes or copies it and
+leaves the window open, and it no longer hides when it loses focus. It always opens on the Text tab
 with the clip you last pasted from it highlighted - remembered across restarts - so the shortcut
 followed by Enter repeats your last paste. Before anything has been used, the newest clip is
 selected instead.

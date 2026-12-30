@@ -216,7 +216,7 @@
 
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="0,0,8,0" VerticalAlignment="Center">
                     <Button x:Name="StickyButton" Style="{StaticResource IconButton}" Content="&#xE718;"
-                            Click="Sticky_Click" ToolTip="Keep open (stops auto-hide)" />
+                            Click="Sticky_Click" ToolTip="Pin open (stays up after you use a clip)" />
                     <Button x:Name="SettingsButton" Style="{StaticResource IconButton}" Content="&#xE713;"
                             Click="Settings_Click" ToolTip="Settings" />
                     <Button Style="{StaticResource CloseButton}" Content="&#xE711;" FontSize="12"

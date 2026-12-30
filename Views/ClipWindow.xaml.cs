@@ -24,7 +24,7 @@ public partial class ClipWindow : Window
     private IntPtr _target;          // window that had focus when we were summoned
     private bool _menuOpen;
     private bool _dialogOpen;
-    private bool _sticky;            // "keep open" pin: suspends hide-on-blur
+    private bool _sticky;            // pin: stays up after a clip is used, and suspends hide-on-blur
     private bool _settingsOpen;
     private bool _handingOff;        // focus is deliberately handed away: don't auto-hide
     private bool _noteOpen;
@@ -370,7 +370,7 @@ public partial class ClipWindow : Window
     {
         _sticky = !_sticky;
         UpdateStickyVisual();
-        SetStatus(_sticky ? "Staying open" : "Auto-hide back on");
+        SetStatus(_sticky ? "Pinned open" : "Unpinned");
     }
 
     private void UpdateStickyVisual()
@@ -378,7 +378,7 @@ public partial class ClipWindow : Window
         StickyButton.Foreground = _sticky
             ? (Brush)FindResource("Accent")
             : (Brush)FindResource("Text2");
-        StickyButton.ToolTip = _sticky ? "Auto-hide is off - click to restore" : "Keep open (stops auto-hide)";
+        StickyButton.ToolTip = _sticky ? "Pinned open - click to unpin" : "Pin open (stays up after you use a clip)";
     }
 
     // --------------------------------------------------------------- settings
@@ -532,7 +532,7 @@ public partial class ClipWindow : Window
         if (IsTextTab)
         {
             var text = string.Join(Environment.NewLine, items.Select(i => i.Text));
-            bool keepOpen = paste && _settings.KeepOpenAfterPaste;
+            bool keepOpen = paste && (_settings.KeepOpenAfterPaste || _sticky);
 
             // Write before hiding: the instant the window hides, the target regains focus,
             // and many apps open the clipboard right then to refresh their paste state -
@@ -546,7 +546,7 @@ public partial class ClipWindow : Window
                 return;
             }
             MarkUsed(items);
-            if (!paste) { HideWindow(); return; }
+            if (!paste) { HideOrConfirm("Copied"); return; }
 
             // Focus is handed to the target on purpose; the deactivation that causes must not
             // count as "clicked elsewhere" and hide the window.
@@ -573,7 +573,7 @@ public partial class ClipWindow : Window
             App.Cur.NoteSelfCopy();
             ClipboardIO.SetImage(image, item.ImageFile);
             MarkUsed(items);
-            HideWindow();
+            HideOrConfirm("Image copied");
         }
     }
 
@@ -588,7 +588,15 @@ public partial class ClipWindow : Window
         App.Cur.NoteSelfCopy();
         ClipboardIO.SetFiles(paths);
         MarkUsed(items);
-        HideWindow();
+        HideOrConfirm(paths.Count == 1 ? "Copied as a file" : $"Copied as {paths.Count} files");
+    }
+
+    /// <summary>After a clip is used: hides the window, unless it is pinned open, in which case
+    /// it stays where it is and says what happened.</summary>
+    private void HideOrConfirm(string status)
+    {
+        if (_sticky) SetStatus(status);
+        else HideWindow();
     }
 
     private void MarkUsed(IEnumerable<ClipItem> items)
