@@ -90,8 +90,8 @@ public partial class SettingsPanel : UserControl
         FooterInfo.Text = $"ClipTray {version?.ToString(3)} · " +
                           (Native.IsElevated()
                               ? "running as administrator"
-                              : "not elevated - the hotkey will not reach admin windows") +
-                          $"\n{AppSettings.DataDir}";
+                              : "not elevated - the hotkey will not reach admin windows");
+        DataFolderPath.Text = AppSettings.DataDir;
 
         _loading = false;
     }
@@ -144,8 +144,9 @@ public partial class SettingsPanel : UserControl
 
     public void ResetScroll()
     {
-        Scroller.ScrollToTop();
-        Scroller.Focus();
+        foreach (var page in new[] { GeneralScroll, WindowScroll, ClipboardScroll, PrivacyScroll })
+            page.ScrollToTop();
+        (Pages.SelectedContent as ScrollViewer)?.Focus();
     }
 
     public void ShowHotkeyProblem(string? message)
@@ -169,6 +170,12 @@ public partial class SettingsPanel : UserControl
     // ------------------------------------------------------------- handlers
 
     private void Back_Click(object sender, RoutedEventArgs e) => BackRequested?.Invoke();
+
+    private void Header_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ClickCount == 2) return;
+        try { Window.GetWindow(this)?.DragMove(); } catch (InvalidOperationException) { }
+    }
 
     private void Startup_Click(object sender, RoutedEventArgs e)
     {

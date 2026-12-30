@@ -287,9 +287,11 @@
         </Setter>
     </Style>
 
+    <!-- Padding places the strip of tabs (the main window leaves room for its density button). -->
     <Style x:Key="PillTabControl" TargetType="TabControl">
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="14,2,48,6" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="TabControl">
@@ -299,7 +301,7 @@
                             <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
                         <StackPanel Grid.Row="0" IsItemsHost="True" Orientation="Horizontal"
-                                    Margin="14,2,48,6" />
+                                    Margin="{TemplateBinding Padding}" />
                         <ContentPresenter Grid.Row="1" ContentSource="SelectedContent" />
                     </Grid>
                 </ControlTemplate>
@@ -494,7 +496,7 @@
         <Setter Property="FontFamily" Value="{StaticResource UiFont}" />
         <Setter Property="FontSize" Value="10.5" />
         <Setter Property="FontWeight" Value="SemiBold" />
-        <Setter Property="Margin" Value="2,14,0,7" />
+        <Setter Property="Margin" Value="2,12,0,10" />
     </Style>
 
     <!-- ============================== slider ============================== -->
