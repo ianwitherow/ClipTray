@@ -24,6 +24,8 @@ public partial class SettingsPanel : UserControl
     public event Action? HotkeyChangeRequested;
     /// <summary>Raised when the compact/detailed switch flips, so the window can swap templates.</summary>
     public event Action? DensityChanged;
+    /// <summary>Raised when "hide from screen sharing" flips, so the window can apply it.</summary>
+    public event Action? CaptureProtectionChanged;
 
     public SettingsPanel()
     {
@@ -68,6 +70,7 @@ public partial class SettingsPanel : UserControl
         CaptureImagesSwitch.IsChecked = settings.CaptureImages;
         TrimSwitch.IsChecked = settings.TrimWhitespace;
         ShiftInsertSwitch.IsChecked = settings.UseShiftInsert;
+        HideFromCaptureSwitch.IsChecked = settings.HideFromCapture;
 
         TextLimitSlider.Value = settings.MaxTextItems;
         ImageLimitSlider.Value = settings.MaxImageItems;
@@ -192,8 +195,11 @@ public partial class SettingsPanel : UserControl
         _settings.CaptureImages = CaptureImagesSwitch.IsChecked == true;
         _settings.TrimWhitespace = TrimSwitch.IsChecked == true;
         _settings.UseShiftInsert = ShiftInsertSwitch.IsChecked == true;
+        bool captureChanged = _settings.HideFromCapture != (HideFromCaptureSwitch.IsChecked == true);
+        _settings.HideFromCapture = HideFromCaptureSwitch.IsChecked == true;
         _settings.Save();
         if (compactChanged) DensityChanged?.Invoke();
+        if (captureChanged) CaptureProtectionChanged?.Invoke();
     }
 
     private void TextLimit_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)

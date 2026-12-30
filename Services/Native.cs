@@ -132,6 +132,24 @@ internal static class Native
         return new RECT { Left = 0, Top = 0, Right = 1920, Bottom = 1080 };
     }
 
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SetWindowDisplayAffinity(IntPtr hwnd, uint affinity);
+
+    private const uint WDA_NONE = 0x0, WDA_MONITOR = 0x1, WDA_EXCLUDEFROMCAPTURE = 0x11;
+
+    /// <summary>Keeps a window out of screen shares, recordings and screenshots while it stays
+    /// on the monitor as normal. Windows treats it as absent from any capture (Teams, Zoom,
+    /// browser tab or screen sharing, OBS, Snipping Tool) since 10 version 2004; older builds
+    /// fall back to capturing it as a black box. Works per top-level window, so popups need
+    /// it too.</summary>
+    public static void ExcludeFromCapture(IntPtr hwnd, bool exclude)
+    {
+        if (hwnd == IntPtr.Zero) return;
+        if (!exclude) { SetWindowDisplayAffinity(hwnd, WDA_NONE); return; }
+        if (!SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE))
+            SetWindowDisplayAffinity(hwnd, WDA_MONITOR);
+    }
+
     public static void HideFromAltTab(IntPtr hwnd)
     {
         var ex = GetWindowLongPtr(hwnd, GWL_EXSTYLE).ToInt64();

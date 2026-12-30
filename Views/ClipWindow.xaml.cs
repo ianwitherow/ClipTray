@@ -57,6 +57,14 @@ public partial class ClipWindow : Window
         Settings.StatusRequested += SetStatus;
         Settings.HotkeyChangeRequested += () => App.Cur.ApplyHotkey(showProblem: Settings.ShowHotkeyProblem);
         Settings.DensityChanged += ApplyDensity;
+        Settings.CaptureProtectionChanged += ApplyCaptureProtection;
+
+        // Row tooltips show up to 1,200 characters of the clip, and they (like context menus)
+        // are separate top-level windows that the main window's capture exclusion does not
+        // cover. Catch each as it opens: it is shown by then, but WPF has not rendered its
+        // content yet. Class-wide, which is fine with only the one clip window.
+        EventManager.RegisterClassHandler(typeof(ToolTip), System.Windows.Controls.ToolTip.OpenedEvent, new RoutedEventHandler(OnPopupOpened));
+        EventManager.RegisterClassHandler(typeof(ContextMenu), System.Windows.Controls.ContextMenu.OpenedEvent, new RoutedEventHandler(OnPopupOpened));
 
         TitleIcon.Source = App.WindowIcon;
         ApplyDensity();
@@ -109,12 +117,25 @@ public partial class ClipWindow : Window
         var hwnd = new WindowInteropHelper(this).Handle;
 
         Native.HideFromAltTab(hwnd);
+        ApplyCaptureProtection();
 
         if (!Native.TryEnableAcrylic(hwnd))
         {
             // Pre-22H2 Windows: no system backdrop, so paint an opaque surface instead.
             Root.Background = new SolidColorBrush(Color.FromRgb(0x1A, 0x1A, 0x21));
         }
+    }
+
+    private void ApplyCaptureProtection()
+    {
+        var hwnd = new WindowInteropHelper(this).Handle;
+        Native.ExcludeFromCapture(hwnd, _settings.HideFromCapture);
+    }
+
+    private void OnPopupOpened(object sender, RoutedEventArgs e)
+    {
+        if (sender is Visual popup && PresentationSource.FromVisual(popup) is HwndSource source)
+            Native.ExcludeFromCapture(source.Handle, _settings.HideFromCapture);
     }
 
     // --------------------------------------------------------------- filtering

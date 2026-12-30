@@ -21,6 +21,10 @@ public class AppSettings
     public bool CaptureImages { get; set; } = true;
     public bool TrimWhitespace { get; set; }
     public bool ShowInTaskbar { get; set; }
+    /// <summary>Leave the window (and its tooltips and menus) out of screen sharing, recordings
+    /// and screenshots. On by default: a clipboard history is the last thing to flash up in
+    /// a meeting.</summary>
+    public bool HideFromCapture { get; set; } = true;
     /// <summary>One-line rows with a date column, instead of the roomy two-line rows.
     /// Kept under the old "CompactList" JSON name so existing settings files carry over.</summary>
     [JsonPropertyName("CompactList")]

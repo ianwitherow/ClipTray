@@ -133,6 +133,9 @@ stays on your PC.
   set, e.g. `ExcludeClipboardContentFromMonitorProcessing`) are ignored.
 - `keepass`, `keepassxc`, `1password`, `bitwarden`, `dashlane`, `lastpass` and `protonpass` are
   excluded by default; edit the list in Settings.
+- The window, its tooltips and its menus are left out of screen sharing, recordings and
+  screenshots, so a meeting never sees your history while you still do. Turn off "Hide from
+  screen sharing" in Settings to screenshot ClipTray itself.
 - Set `CLIPTRAY_DATA` to a folder to run portable, or to keep a test run away from real history.
 
 ## Code signing policy

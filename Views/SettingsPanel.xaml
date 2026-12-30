@@ -178,6 +178,23 @@
                                   Click="Switch_Changed" />
                     </Grid>
 
+                    <!-- ============================ privacy ====================== -->
+                    <TextBlock Text="PRIVACY" Style="{StaticResource SectionHeader}" />
+
+                    <Grid Margin="0,0,0,13">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Margin="0,0,14,0">
+                            <TextBlock Text="Hide from screen sharing" Style="{StaticResource Label1}" />
+                            <TextBlock Text="People watching a shared screen or recording never see this window - you still do. It is left out of screenshots too, so turn this off to capture ClipTray itself."
+                                       Style="{StaticResource Label2}" Margin="0,2,0,0" />
+                        </StackPanel>
+                        <CheckBox x:Name="HideFromCaptureSwitch" Grid.Column="1" Style="{StaticResource ToggleSwitch}"
+                                  Click="Switch_Changed" />
+                    </Grid>
+
                     <!-- ============================ accent ======================= -->
                     <TextBlock Text="ACCENT" Style="{StaticResource SectionHeader}" />
                     <StackPanel x:Name="AccentPanel" Orientation="Horizontal" Margin="0,2,0,0" />
