@@ -401,7 +401,8 @@ public partial class ClipWindow : Window
 
     private void OnDeactivated(object? sender, EventArgs e)
     {
-        if (_menuOpen || _dialogOpen || _sticky || _handingOff || !_settings.HideOnFocusLoss) return;
+        // Settings stays up while you look something up elsewhere (or try the hide-on-blur switch).
+        if (_menuOpen || _dialogOpen || _sticky || _handingOff || _settingsOpen || !_settings.HideOnFocusLoss) return;
         HideWindow(returnFocus: false);
     }
 
@@ -833,7 +834,7 @@ public partial class ClipWindow : Window
         {
             _menuOpen = false;
             // If focus wandered off while the menu was up, honour the auto-hide now.
-            if (!IsActive && _settings.HideOnFocusLoss && !_sticky) HideWindow();
+            if (!IsActive && _settings.HideOnFocusLoss && !_sticky && !_settingsOpen) HideWindow();
         };
         _menuOpen = true;
         menu.IsOpen = true;
